@@ -40,3 +40,8 @@ huepick and shows the name in its panel. The package installs it to
 `share/noctalia-plugins` for use as a `path` plugin source, and
 `share/huepick/theme.conf.template` as a user template so the card follows the
 shell's colours.
+
+## Note
+
+huepick was largely written with AI assistance (vibe coded) and has had little
+review or testing. Use it with that in mind.

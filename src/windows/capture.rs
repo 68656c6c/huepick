@@ -25,14 +25,17 @@ use super::bitmap_info;
 pub struct Monitor {
     /// Physical pixels, on the virtual desktop.
     pub rect: RECT,
-    /// Its scale factor, 1.0 at 96 DPI.
+    /// From `scale_of`.
     pub scale: f32,
 }
 
+/// The scale huepick draws at on a monitor: its DPI over 96, times the text
+/// size from Windows' accessibility settings.
 pub fn scale_of(m: HMONITOR) -> f32 {
     let (mut x, mut y) = (96u32, 96u32);
     let hr = unsafe { GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y) };
-    if hr < 0 { 1.0 } else { x as f32 / 96.0 }
+    let dpi = if hr < 0 { 1.0 } else { x as f32 / 96.0 };
+    dpi * super::text_scale()
 }
 
 pub fn rect_of(m: HMONITOR) -> Option<RECT> {

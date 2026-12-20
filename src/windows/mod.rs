@@ -8,6 +8,7 @@ use std::{
     mem::{size_of, zeroed},
     path::PathBuf,
     ptr::{null, null_mut},
+    sync::OnceLock,
 };
 
 use huepick_core::theme::Theme;
@@ -236,4 +237,14 @@ fn debug_objects(when: &str) {
         let (gdi, user) = gui_objects();
         eprintln!("huepick: {when}: {gdi} GDI objects, {user} USER objects");
     }
+}
+
+/// Windows' "Text size" (100 to 225 %), times 1.2: at 100 % scale the card
+/// otherwise reads smaller than the rest of Windows.
+pub fn text_scale() -> f32 {
+    static SCALE: OnceLock<f32> = OnceLock::new();
+    *SCALE.get_or_init(|| {
+        let text = reg_dword(HKEY_CURRENT_USER, r"Software\Microsoft\Accessibility", "TextScaleFactor").unwrap_or(100);
+        1.2 * text.clamp(100, 225) as f32 / 100.0
+    })
 }

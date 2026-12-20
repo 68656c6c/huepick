@@ -62,6 +62,10 @@ const OFFSET: i32 = 20;
 const REFRESH: Duration = Duration::from_millis(750);
 /// Give up when no pointer position has arrived by then.
 const NO_POINTER: Duration = Duration::from_secs(5);
+/// The compositor reports the pointer as it draws a frame, so the chip lands a
+/// frame behind the hardware cursor. While the pointer moves the chip is put
+/// one step ahead, and back on the pointer once no step came for this long.
+const SETTLE: Duration = Duration::from_millis(40);
 
 struct Out {
     output: wl_output::WlOutput,
@@ -126,6 +130,11 @@ struct App {
     last_read: Instant,
     exit: bool,
     warned: bool,
+    /// the last reported position and when it came
+    last: Option<(usize, i32, i32, Instant)>,
+    /// the step the chip is put ahead by, in buffer pixels
+    lead: (i32, i32),
+    settle: Option<Instant>,
 }
 
 /// Starts companion mode, or stops it when it already runs, so one keybind
@@ -184,6 +193,9 @@ fn run(args: &Args) -> Result<(), String> {
         last_read: Instant::now(),
         exit: false,
         warned: false,
+        last: None,
+        lead: (0, 0),
+        settle: None,
     };
     queue.roundtrip(&mut app).map_err(|e| e.to_string())?;
     queue.roundtrip(&mut app).map_err(|e| e.to_string())?;
@@ -240,6 +252,9 @@ fn run(args: &Args) -> Result<(), String> {
         queue.dispatch_pending(&mut app).map_err(|e| e.to_string())?;
         let Some(guard) = queue.prepare_read() else { continue };
         let mut wait = REFRESH.saturating_sub(app.last_read.elapsed());
+        if let Some(s) = app.settle {
+            wait = wait.min(s.saturating_duration_since(Instant::now()));
+        }
         for o in &app.outs {
             if let Some(d) = o.cur.due {
                 wait = wait.min(d.saturating_duration_since(Instant::now()));
@@ -254,6 +269,11 @@ fn run(args: &Args) -> Result<(), String> {
         }
         if app.last_read.elapsed() >= REFRESH {
             app.capture(&qh, true);
+        }
+        if app.settle.is_some_and(|s| s <= Instant::now()) {
+            app.settle = None;
+            app.lead = (0, 0);
+            app.moved(&qh);
         }
         if app.pos.is_none() && app.colour.is_none() && started.elapsed() >= NO_POINTER {
             return Err("the compositor never reported where the pointer is, so companion mode cannot work here".into());
@@ -316,6 +336,7 @@ impl App {
             let mut shifted = false;
             if here {
                 let (_, bx, by) = self.pos.unwrap();
+                let (bx, by) = (bx + self.lead.0, by + self.lead.1);
                 let at = Self::place(o, (bx as f64 / o.ratio) as i32, (by as f64 / o.ratio) as i32);
                 if o.at != Some(at) {
                     o.layer.set_margin(at.1, 0, 0, at.0);
@@ -469,6 +490,13 @@ impl Dispatch<ExtImageCopyCaptureCursorSessionV1, usize> for App {
                 if app.pos.is_none() {
                     eprintln!("huepick: pointer on output {i} at {x},{y}");
                 }
+                let now = Instant::now();
+                app.lead = match app.last {
+                    Some((p, lx, ly, t)) if p == *i && now - t < SETTLE => (x - lx, y - ly),
+                    _ => (0, 0),
+                };
+                app.last = Some((*i, x, y, now));
+                app.settle = (app.lead != (0, 0)).then(|| now + SETTLE);
                 app.pos = Some((*i, x, y));
                 app.capture(qh, false);
                 app.moved(qh);
@@ -476,6 +504,8 @@ impl Dispatch<ExtImageCopyCaptureCursorSessionV1, usize> for App {
             Event::Leave => {
                 if matches!(app.pos, Some((p, _, _)) if p == *i) {
                     app.pos = None;
+                    app.lead = (0, 0);
+                    app.settle = None;
                     app.moved(qh);
                 }
             }

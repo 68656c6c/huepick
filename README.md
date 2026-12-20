@@ -23,6 +23,67 @@ than RGB distance. `build.rs` compiles the name lists into static tables with
 an OKLab grid, so a lookup checks a few cells instead of every name.
 Simulations use Machado, Oliveira and Fernandes (2009) in linear RGB.
 
+## Example
+
+![huepick sampling a rectangle across an orange and a green swatch](docs/example.png)
+
+Here a rectangle was dragged across an orange swatch and a green one. Reading
+the card from the top:
+
+- **Header.** The average colour of the area, its nearest name (Dried Tobacco),
+  a plain description (yellow), and how far the name's own colour is from it
+  (ΔE 0.3 in OKLab, below 2 is hard to tell apart). The chip on the right is
+  the hex that gets printed or copied.
+- **Values.** A zoomed loupe of the pixels under the pointer, with HEX, RGB,
+  HSL and OKLCH.
+- **How it looks.** The same colour as someone with protanopia, deuteranopia
+  or tritanopia sees it, and in greyscale, each with its own name. With "My
+  colour vision" set, your row is highlighted. Two colours that land on the
+  same row name are ones you will likely confuse.
+- **Most of the area.** Only for a rectangle: the colours that make up most of
+  it, with their share. A swatch that reads as one colour to you but splits in
+  two here is worth a second look.
+
+Pressing Tab shows the whole frozen screen as that vision type sees it. The
+same screen as a deuteranope sees it: the orange and the green both turn into
+shades of yellow, and the Deutan row is highlighted:
+
+![The same screen in the deutan view](docs/example-deutan.png)
+
+Without the overlay, `describe` gives the same information as JSON:
+
+```
+$ huepick describe '#3a7bd5'
+{"hex":"#3a7bd5","rgb":[58,123,213],"hsl":[215,65,53],"oklch":[0.586,0.153,257.2],
+ "name":"Soothing Sapphire","name_hex":"#307dd3","delta_e":0.9,"plain":"blue",
+ "vision":{"protan":{"hex":"#4f83d9","name":"Blue Jay","plain":"blue"},
+           "deutan":{"hex":"#3475d3","name":"Fading Night","plain":"blue"},
+           "tritan":{"hex":"#00909d","name":"Coral Coast","plain":"blue"},
+           "achroma":{"hex":"#7b7b7b","name":"Nature Walk","plain":"muted grey"}}}
+```
+
+## Install
+
+As a flake input:
+
+```nix
+inputs.huepick = {
+  url = "github:68656c6c/huepick";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+```
+
+then add `inputs.huepick.packages.${system}.default` to
+`environment.systemPackages` or `home.packages`. The package carries `grim`,
+`wl-clipboard` and fontconfig on its `PATH`. To try it without installing:
+
+```
+nix run github:68656c6c/huepick
+```
+
+Elsewhere, `cargo build --release` gives a single binary; `grim` and
+`wl-copy` need to be on `PATH`.
+
 ## Use
 
 ```

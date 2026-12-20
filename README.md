@@ -61,5 +61,5 @@ shell's colours.
 
 ## Note
 
-huepick was largely written with AI assistance (vibe coded) and has had little
-review or testing. Use it with that in mind.
+huepick was largely written with AI assistance (vibe coded). It has been tested
+by hand on Linux (niri and Umbriel) and on Windows.

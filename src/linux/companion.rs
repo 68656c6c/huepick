@@ -74,7 +74,10 @@ struct Out {
     configured: bool,
     frame_pending: bool,
     dirty: bool,
-    shown: bool,
+    /// the colour on the buffer now, None when the chip is hidden
+    drawn: Option<[u8; 3]>,
+    /// the margins last set, as (left, top)
+    at: Option<(i32, i32)>,
     _source: ExtImageCaptureSourceV1,
     _cursor: ExtImageCopyCaptureCursorSessionV1,
     /// Captures of the cursor image. Some compositors only report the
@@ -202,7 +205,8 @@ fn run(args: &Args) -> Result<(), String> {
             configured: false,
             frame_pending: false,
             dirty: true,
-            shown: true,
+            drawn: None,
+            at: None,
             _source: source,
             _cursor: cursor,
             cur: CursorCapture { session, pool: RawPool::new(64 * 64 * 4, &app.shm).map_err(|e| e.to_string())?, size: (0, 0), format: None, buf: None, busy: false, due: None },
@@ -280,28 +284,35 @@ impl App {
         (left.max(0), top.max(0))
     }
 
+    /// A move only shifts the margins and commits at once; the chip is drawn
+    /// again only when its colour changes, so a moving pointer never waits
+    /// for a frame callback.
     fn moved(&mut self, qh: &QueueHandle<Self>) {
         for i in 0..self.outs.len() {
             let here = matches!(self.pos, Some((p, _, _)) if p == i) && self.colour.is_some();
             let o = &mut self.outs[i];
+            let mut shifted = false;
             if here {
                 let (_, bx, by) = self.pos.unwrap();
-                let (left, top) = Self::place(o, (bx as f64 / o.ratio) as i32, (by as f64 / o.ratio) as i32);
-                o.layer.set_margin(top, 0, 0, left);
+                let at = Self::place(o, (bx as f64 / o.ratio) as i32, (by as f64 / o.ratio) as i32);
+                if o.at != Some(at) {
+                    o.layer.set_margin(at.1, 0, 0, at.0);
+                    o.at = Some(at);
+                    shifted = true;
+                }
             }
-            if here || o.shown {
-                o.dirty = true;
+            if !self.draw(i, qh) && shifted && self.outs[i].configured {
+                self.outs[i].layer.commit();
             }
-            self.draw(i, qh);
         }
     }
 
-    fn draw(&mut self, i: usize, qh: &QueueHandle<Self>) {
+    fn draw(&mut self, i: usize, qh: &QueueHandle<Self>) -> bool {
         let here = matches!(self.pos, Some((p, _, _)) if p == i);
         let colour = self.colour.filter(|_| here);
         let o = &mut self.outs[i];
-        if !o.configured || o.frame_pending || !o.dirty {
-            return;
+        if !o.configured || o.frame_pending || !(o.dirty || o.drawn != colour) {
+            return false;
         }
         o.dirty = false;
         let s = o.scale;
@@ -310,8 +321,7 @@ impl App {
         if let Some(c) = colour {
             render::chip(&mut pm, c, &self.theme, &self.fonts, &self.opt, s as f32);
         }
-        o.shown = colour.is_some();
-        let Ok((buffer, canvas)) = o.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
+        let Ok((buffer, canvas)) = o.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return false };
         for (d, src) in canvas.chunks_exact_mut(4).zip(pm.data().chunks_exact(4)) {
             d[0] = src[2];
             d[1] = src[1];
@@ -321,10 +331,13 @@ impl App {
         let surface = o.layer.wl_surface();
         surface.damage_buffer(0, 0, w, h);
         surface.frame(qh, FrameCallbackData(surface.clone()));
-        if buffer.attach_to(surface).is_ok() {
-            o.frame_pending = true;
-            o.layer.commit();
+        if buffer.attach_to(surface).is_err() {
+            return false;
         }
+        o.drawn = colour;
+        o.frame_pending = true;
+        o.layer.commit();
+        true
     }
 
     fn buffer_for(&mut self, qh: &QueueHandle<Self>) -> Option<wl_buffer::WlBuffer> {
@@ -481,9 +494,11 @@ impl LayerShellHandler for App {
 
     fn configure(&mut self, _: &Connection, qh: &QueueHandle<Self>, layer: &LayerSurface, _: LayerSurfaceConfigure, _: u32) {
         let Some(i) = self.outs.iter().position(|o| &o.layer == layer) else { return };
-        self.outs[i].configured = true;
-        self.outs[i].dirty = true;
-        self.draw(i, qh);
+        // Each margin change brings a new configure; only the first needs a draw.
+        if !self.outs[i].configured {
+            self.outs[i].configured = true;
+            self.draw(i, qh);
+        }
     }
 }
 

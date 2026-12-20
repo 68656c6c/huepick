@@ -370,7 +370,7 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     let bold = |px: f32| Text { font: &fonts.bold, px: px * u, tracking: 0.0 };
 
     let named = colour::nearest(s.colour, opt.list);
-    let cw = 372.0 * u;
+    let cw = 404.0 * u;
     let pad = 16.0 * u;
     let inner = cw - 2.0 * pad;
     let gap = 10.0 * u;
@@ -380,7 +380,7 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
 
     let head_h = 52.0 * u;
     let values_h = 2.0 * 12.0 * u + 96.0 * u;
-    let row = 28.0 * u;
+    let row = 30.0 * u;
     let vision_h = 12.0 * u + 22.0 * u + 4.0 * row + 6.0 * u;
     let area_h = if s.dominant.is_empty() { 0.0 } else { gap + 12.0 * u + 22.0 * u + s.dominant.len() as f32 * row + 6.0 * u };
     let ch = pad + head_h + gap + values_h + gap + vision_h + area_h + 8.0 * u + 18.0 * u + pad;
@@ -404,16 +404,16 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     let (ix, mut cy) = (x + pad, y + pad);
     swatch(out, ix, cy, head_h, r_card, s.colour, theme, u);
     let tx = ix + head_h + 12.0 * u;
-    let chip = bold(13.0);
+    let chip = bold(14.0);
     let hex = colour::hex(s.colour).to_uppercase();
     let chip_w = chip.width(&hex) + 20.0 * u;
     let name_w = x + cw - pad - chip_w - 10.0 * u - tx;
-    let title = bold(18.0);
+    let title = bold(20.0);
     let nm = title.fit(named.name, name_w);
     title.draw(out, &nm, tx, cy + 4.0 * u, theme.on_surface, 1.0);
-    let sub = body(13.0);
+    let sub = body(14.0);
     let desc = sub.fit(
-        &format!("{} · ΔE {:.1} to {}", capitalise(&colour::plain_description(s.colour)), named.delta_e, colour::hex(named.rgb)),
+        &format!("{} · ΔE {:.1} to {}", capitalise(&colour::plain_description(s.colour)), named.delta_e, colour::hex(named.rgb).to_uppercase()),
         inner - head_h - 12.0 * u,
     );
     sub.draw(out, &desc, tx, cy + 30.0 * u, theme.on_surface_variant, 1.0);
@@ -456,17 +456,17 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
         ("HSL", format!("{hh:.0}°, {hs:.0}%, {hl:.0}%")),
         ("OKLCH", format!("{ol:.2} {oc:.2} {oh:.0}°")),
     ];
-    let (kt, vt) = (body(12.0), body(13.0));
+    let (kt, vt) = (body(12.0), body(14.0));
     let mut ry = ly + 2.0 * u;
     for (k, v) in rows {
         kt.draw(out, k, vx, ry + 1.0 * u, theme.on_surface_variant, 1.0);
-        vt.draw(out, &v, vx + 56.0 * u, ry, theme.on_surface, 1.0);
+        vt.draw(out, &v, vx + 60.0 * u, ry, theme.on_surface, 1.0);
         ry += 24.0 * u;
     }
     cy += values_h + gap;
 
     // how each type of colour vision sees it
-    let section = bold(13.0);
+    let section = bold(14.0);
     fill_round(out, ix, cy, inner, vision_h, r_card, theme.surface, 1.0);
     stroke_round(out, ix, cy, inner, vision_h, r_card, u.max(1.0), theme.outline, 1.0);
     section.draw(out, "How it looks", ix + 12.0 * u, cy + 12.0 * u, theme.primary, 1.0);
@@ -479,11 +479,11 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
             fill_round(out, ix + 6.0 * u, ry - 3.0 * u, inner - 12.0 * u, 26.0 * u, r_small, theme.primary, 0.16);
         }
         swatch(out, ix + 12.0 * u, ry, 20.0 * u, 5.0 * u * rad, sim, theme, u);
-        let lt = if active { bold(13.0) } else { body(13.0) };
+        let lt = if active { bold(14.0) } else { body(14.0) };
         lt.draw(out, vision_label(v), ix + 42.0 * u, ry + 1.0 * u, if active { theme.primary } else { theme.on_surface_variant }, 1.0);
-        let t = body(13.0);
-        let txt = t.fit(&format!("{} · {}", sn.name, colour::plain_description(sim)), inner - 140.0 * u);
-        t.draw(out, &txt, ix + 128.0 * u, ry + 1.0 * u, theme.on_surface, 1.0);
+        let t = body(14.0);
+        let txt = t.fit(&format!("{} · {}", sn.name, colour::plain_description(sim)), inner - 144.0 * u);
+        t.draw(out, &txt, ix + 132.0 * u, ry + 1.0 * u, theme.on_surface, 1.0);
         ry += row;
     }
     cy += vision_h;
@@ -497,17 +497,17 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
         for (c, share) in &s.dominant {
             let dn = colour::nearest(*c, opt.list);
             swatch(out, ix + 12.0 * u, ry, 20.0 * u, 5.0 * u * rad, *c, theme, u);
-            body(13.0).draw(out, &format!("{:.0}%", share * 100.0), ix + 42.0 * u, ry + 1.0 * u, theme.on_surface_variant, 1.0);
-            let t = body(13.0);
-            let txt = t.fit(&format!("{} · {}", dn.name, colour::hex(*c).to_uppercase()), inner - 140.0 * u);
-            t.draw(out, &txt, ix + 128.0 * u, ry + 1.0 * u, theme.on_surface, 1.0);
+            body(14.0).draw(out, &format!("{:.0}%", share * 100.0), ix + 42.0 * u, ry + 1.0 * u, theme.on_surface_variant, 1.0);
+            let t = body(14.0);
+            let txt = t.fit(&format!("{} · {}", dn.name, colour::hex(*c).to_uppercase()), inner - 144.0 * u);
+            t.draw(out, &txt, ix + 132.0 * u, ry + 1.0 * u, theme.on_surface, 1.0);
             ry += row;
         }
         cy += area_h - gap;
     }
 
     let foot = "Click to pick · drag for an area · scroll to resize · Tab to view as · Esc";
-    let ft = body(11.0);
+    let ft = body(12.0);
     let foot = ft.fit(foot, inner);
     ft.draw(out, &foot, ix, cy + 10.0 * u, theme.on_surface_variant, 0.85);
 }

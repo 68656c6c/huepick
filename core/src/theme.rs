@@ -1,4 +1,4 @@
-use std::{fs, path::PathBuf, process::Command};
+use std::{fs, path::PathBuf};
 
 use ab_glyph::{FontArc, FontVec, VariableFont};
 
@@ -38,7 +38,25 @@ impl Default for Theme {
     }
 }
 
+impl Theme {
+    pub fn light() -> Self {
+        Theme {
+            background: [0xfe, 0xf7, 0xff],
+            surface: [0xf3, 0xed, 0xf7],
+            on_surface: [0x1d, 0x1b, 0x20],
+            on_surface_variant: [0x49, 0x45, 0x4f],
+            primary: [0x65, 0x55, 0x8f],
+            on_primary: [0xff, 0xff, 0xff],
+            outline: [0xca, 0xc4, 0xd0],
+            font_family: None,
+        }
+    }
+}
+
 pub fn default_path() -> PathBuf {
+    #[cfg(windows)]
+    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    #[cfg(not(windows))]
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
@@ -47,9 +65,13 @@ pub fn default_path() -> PathBuf {
 }
 
 impl Theme {
-    /// `key = value` lines; unknown keys and bad values are ignored.
     pub fn load(path: Option<PathBuf>, font: Option<String>) -> Theme {
-        let mut t = Theme { font_family: font.clone(), ..Theme::default() };
+        Self::load_over(Theme::default(), path, font)
+    }
+
+    /// `key = value` lines over `base`; unknown keys and bad values are ignored.
+    pub fn load_over(base: Theme, path: Option<PathBuf>, font: Option<String>) -> Theme {
+        let mut t = Theme { font_family: font.clone().or(base.font_family.clone()), ..base };
         let Ok(text) = fs::read_to_string(path.unwrap_or_else(default_path)) else {
             return t;
         };
@@ -85,11 +107,9 @@ pub struct Fonts {
     pub bold: FontArc,
 }
 
-fn fc_match(pattern: &str) -> Option<PathBuf> {
-    let out = Command::new("fc-match").args(["-f", "%{file}", pattern]).output().ok()?;
-    let path = String::from_utf8(out.stdout).ok()?;
-    (!path.trim().is_empty()).then(|| PathBuf::from(path.trim()))
-}
+/// Finds the file of a font family (`None`: the platform's default sans), at
+/// regular or bold weight.
+pub type FindFont = fn(family: Option<&str>, bold: bool) -> Option<PathBuf>;
 
 /// A font file at a weight: variable fonts get their wght axis set.
 fn load(path: &PathBuf, weight: f32) -> Option<FontArc> {
@@ -99,11 +119,10 @@ fn load(path: &PathBuf, weight: f32) -> Option<FontArc> {
 }
 
 impl Fonts {
-    pub fn load(family: Option<&str>) -> Fonts {
+    pub fn load(family: Option<&str>, find: FindFont) -> Fonts {
         let label = FontArc::try_from_slice(DEPARTURE).expect("embedded font");
-        let family = family.unwrap_or("sans-serif");
-        let body = fc_match(family).and_then(|p| load(&p, 400.0));
-        let bold = fc_match(&format!("{family}:weight=200")).and_then(|p| load(&p, 650.0));
+        let body = find(family, false).and_then(|p| load(&p, 400.0));
+        let bold = find(family, true).and_then(|p| load(&p, 650.0));
         let body = body.unwrap_or_else(|| label.clone());
         let bold = bold.unwrap_or_else(|| body.clone());
         Fonts { label, body, bold }

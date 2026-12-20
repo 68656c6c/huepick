@@ -31,15 +31,19 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
-use tiny_skia::Pixmap;
 
-use crate::{
-    Args,
+use huepick_core::{
+    Pixmap,
+    SCROLL_NOTCH,
     colour::Vision,
     load_ppm,
     render::{self, Frame, Options, Selection},
+    resize,
     theme::{Fonts, Theme},
 };
+
+use super::find_font;
+use crate::Args;
 
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
@@ -104,7 +108,7 @@ pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
     let viewporter = SimpleGlobal::<WpViewporter, 1>::bind(&globals, &qh).map_err(|_| "no wp_viewporter")?;
 
     let theme = Theme::load(args.theme.clone(), args.font.clone());
-    let fonts = Fonts::load(theme.font_family.as_deref());
+    let fonts = Fonts::load(theme.font_family.as_deref(), find_font);
     let mut app = App {
         registry: RegistryState::new(&globals),
         seats: SeatState::new(&globals, &qh),
@@ -421,35 +425,3 @@ impl ProvidesRegistryState for App {
 }
 
 smithay_client_toolkit::delegate_dispatch2!(App);
-
-const MAX_HOVER: u32 = 255;
-const SCROLL_NOTCH: f64 = 10.0;
-
-/// Next sample size, odd so the square stays centred on the pointer. Steps grow
-/// with the size, so a few notches go from one pixel to a large patch.
-fn resize(size: u32, grow: bool) -> u32 {
-    let step = (size / 4).max(1) * 2;
-    let next = if grow { size + step } else { size.saturating_sub(step).max(1) };
-    (next | 1).min(MAX_HOVER)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::resize;
-
-    #[test]
-    fn resize_stays_odd_and_round_trips_to_one() {
-        let mut s = 1;
-        let mut ups = 0;
-        while s < super::MAX_HOVER {
-            s = resize(s, true);
-            assert_eq!(s % 2, 1);
-            ups += 1;
-        }
-        assert!(ups < 20, "{ups} notches to the maximum");
-        for _ in 0..40 {
-            s = resize(s, false);
-        }
-        assert_eq!(s, 1);
-    }
-}

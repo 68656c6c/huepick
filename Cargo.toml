@@ -1,3 +1,7 @@
+[workspace]
+members = ["core"]
+default-members = [".", "core"]
+
 [package]
 name = "huepick"
 version = "0.1.0"
@@ -6,9 +10,10 @@ license = "MIT"
 description = "Screen colour picker with colour names and colour-blind simulation"
 
 [dependencies]
+huepick-core = { path = "core" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 smithay-client-toolkit = "0.21.1"
-tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd", "png-format"] }
-ab_glyph = "0.2.33"
 libc = "0.2"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }

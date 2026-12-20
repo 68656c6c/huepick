@@ -30,7 +30,6 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler, raw::RawPool, slot::SlotPool},
 };
-use tiny_skia::Pixmap;
 use wayland_protocols::ext::{
     image_capture_source::v1::client::{
         ext_image_capture_source_v1::ExtImageCaptureSourceV1,
@@ -48,11 +47,14 @@ use wayland_protocols_wlr::screencopy::v1::client::{
     zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
 };
 
-use crate::{
-    Args,
+use huepick_core::{
+    Pixmap,
     render::{self, CHIP, Options},
     theme::{Fonts, Theme},
 };
+
+use super::find_font;
+use crate::Args;
 
 /// Gap between the pointer and the chip, in logical pixels.
 const OFFSET: i32 = 20;
@@ -139,8 +141,7 @@ pub fn toggle(args: &Args) -> Result<(), String> {
     let res = run(args);
     let _ = std::fs::remove_file(pid_file());
     if let Err(e) = &res {
-        // started from a keybind, stderr goes nowhere the user sees
-        let _ = std::process::Command::new("notify-send").args(["huepick", e]).status();
+        super::notify(e);
     }
     res
 }
@@ -160,7 +161,7 @@ fn run(args: &Args) -> Result<(), String> {
         globals.bind(&qh, 1..=1, ()).map_err(|_| "compositor has no ext-image-copy-capture")?;
 
     let theme = Theme::load(args.theme.clone(), args.font.clone());
-    let fonts = Fonts::load(theme.font_family.as_deref());
+    let fonts = Fonts::load(theme.font_family.as_deref(), find_font);
     let raw = RawPool::new(4096, &shm).map_err(|e| e.to_string())?;
     let mut app = App {
         registry: RegistryState::new(&globals),
@@ -409,7 +410,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, usize> for App {
                 let asked = app.in_flight.take();
                 if let Some(c) = app.read_pixel() {
                     if app.colour.is_none() {
-                        eprintln!("huepick: first colour {}", crate::colour::hex(c));
+                        eprintln!("huepick: first colour {}", huepick_core::colour::hex(c));
                     }
                     app.colour = Some(c);
                 }

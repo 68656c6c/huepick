@@ -1,6 +1,7 @@
 mod companion;
 mod keys;
 mod pick;
+mod shot;
 
 use std::{path::PathBuf, process::Command};
 

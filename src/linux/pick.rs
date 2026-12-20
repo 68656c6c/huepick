@@ -1,5 +1,3 @@
-use std::process::Command;
-
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData},
     delegate_registry,
@@ -38,7 +36,6 @@ use smithay_client_toolkit::{
 use huepick_core::{
     Pixmap, PixmapMut, SCROLL_NOTCH,
     colour::{CopyFormat, Vision},
-    load_ppm,
     render::{self, Frame, Options, Region, Selection},
     resize,
     theme::{Fonts, Theme},
@@ -115,17 +112,6 @@ struct App {
     picked: Option<[u8; 3]>,
 }
 
-fn grim(output: &str) -> Result<Pixmap, String> {
-    let out = Command::new("grim")
-        .args(["-t", "ppm", "-o", output, "-"])
-        .output()
-        .map_err(|e| format!("cannot run grim: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("grim failed for {output}: {}", String::from_utf8_lossy(&out.stderr).trim()));
-    }
-    load_ppm(&out.stdout).ok_or_else(|| "grim gave no PPM".into())
-}
-
 pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
     if super::running("pick").is_some() {
         return Ok(None);
@@ -161,22 +147,26 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
         exit: false,
         picked: None,
     };
-    // output names arrive over a couple of roundtrips
+    // what the outputs say of themselves arrives over a couple of roundtrips
     queue.roundtrip(&mut app).map_err(|e| e.to_string())?;
     queue.roundtrip(&mut app).map_err(|e| e.to_string())?;
     app.direct = app.shm.formats().contains(&wl_shm::Format::Xbgr8888);
 
     // capture every output before anything of ours is on screen
-    let mut shots = Vec::new();
-    for o in app.outputs.outputs() {
-        let Some(name) = app.outputs.info(&o).and_then(|i| i.name) else { continue };
-        shots.push((o, grim(&name)?));
-    }
-    if shots.is_empty() {
+    let outputs: Vec<_> = app
+        .outputs
+        .outputs()
+        .map(|o| {
+            let transform = app.outputs.info(&o).map_or(wl_output::Transform::Normal, |i| i.transform);
+            (o, transform)
+        })
+        .collect();
+    if outputs.is_empty() {
         return Err("no outputs".into());
     }
+    let shots = super::shot::capture(&conn, &app.shm, &outputs)?;
 
-    for (o, shot) in shots {
+    for ((o, _), shot) in outputs.into_iter().zip(shots) {
         let surface = compositor.create_surface(&qh);
         let viewport = app
             .viewporter

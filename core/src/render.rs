@@ -456,25 +456,16 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     let area_h = if s.dominant.is_empty() { 0.0 } else { gap + 12.0 * u + 22.0 * u + s.dominant.len() as f32 * row + 6.0 * u };
     let ch = pad + head_h + gap + values_h + gap + vision_h + area_h + pad;
 
-    // Centred in one of the quarters the crosshair cuts the screen into, so no
-    // line crosses it; beside the sample when no quarter has room.
+    // Hangs off the square's bottom right corner, clear of the crosshair;
+    // flips to the other side of the square where the screen runs out.
     let (px, py) = sel.cursor;
-    let clear = 28.0 * u;
+    let clear = 16.0 * u;
     let edge = 8.0 * u;
-    let cols = [(px.max(b.0 + b.2) + clear, w - edge), (edge, px.min(b.0) - clear)];
-    let rows = [(py.max(b.1 + b.3) + clear, h - edge), (edge, py.min(b.1) - clear)];
-    let quarter = [(cols[0], rows[0]), (cols[0], rows[1]), (cols[1], rows[0]), (cols[1], rows[1])]
-        .into_iter()
-        .find(|((x0, x1), (y0, y1))| x1 - x0 >= cw && y1 - y0 >= ch);
-    let (x, y) = if let Some(((x0, x1), (y0, y1))) = quarter {
-        (x0 + (x1 - x0 - cw) / 2.0, y0 + (y1 - y0 - ch) / 2.0)
-    } else {
-        let mut x = b.0 + b.2 + 14.0 * u;
-        if x + cw > w - edge {
-            x = b.0 - 14.0 * u - cw;
-        }
-        (x.clamp(edge, (w - cw - edge).max(edge)), b.1.clamp(edge, (h - ch - edge).max(edge)))
-    };
+    let (right, below) = (px.max(b.0 + b.2) + clear, py.max(b.1 + b.3) + clear);
+    let (left, above) = (px.min(b.0) - clear - cw, py.min(b.1) - clear - ch);
+    let x = if right + cw <= w - edge || left < edge { right } else { left };
+    let y = if below + ch <= h - edge || above < edge { below } else { above };
+    let (x, y) = (x.clamp(edge, (w - cw - edge).max(edge)), y.clamp(edge, (h - ch - edge).max(edge)));
 
     // soft shadow, then the panel
     for i in 1..=6 {

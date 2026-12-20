@@ -62,6 +62,10 @@ const OFFSET: i32 = 20;
 const REFRESH: Duration = Duration::from_millis(750);
 /// Give up when no pointer position has arrived by then.
 const NO_POINTER: Duration = Duration::from_secs(5);
+/// The compositor reports the pointer as it draws a frame, so the chip lands a
+/// frame behind the hardware cursor. While the pointer moves the chip is put
+/// one step ahead, and back on the pointer once no step came for this long.
+const SETTLE: Duration = Duration::from_millis(40);
 
 struct Out {
     output: wl_output::WlOutput,
@@ -91,6 +95,19 @@ struct Shot {
     size: (i32, i32, i32),
 }
 
+/// Pixel copies run at once. Umbriel takes about three frames to answer one,
+/// so with only one the colour changed some 20 times a second.
+const READS: usize = 3;
+
+/// One 1×1 pixel copy and its buffer.
+struct Read {
+    pool: RawPool,
+    buf: Option<(wl_buffer::WlBuffer, (i32, i32, i32, wl_shm::Format))>,
+    shot: Shot,
+    /// the request number while it runs
+    busy: Option<u64>,
+}
+
 struct App {
     registry: RegistryState,
     seats: SeatState,
@@ -105,13 +122,19 @@ struct App {
     /// output index and pointer hotspot, in that output's buffer pixels
     pos: Option<(usize, i32, i32)>,
     colour: Option<[u8; 3]>,
-    in_flight: Option<(usize, i32, i32)>,
-    shot: Shot,
-    raw: RawPool,
-    raw_buf: Option<(wl_buffer::WlBuffer, (i32, i32, i32, wl_shm::Format))>,
+    reads: Vec<Read>,
+    /// the position last asked for, and the newest request numbers sent and shown
+    asked: Option<(usize, i32, i32)>,
+    sent: u64,
+    shown: u64,
     last_read: Instant,
     exit: bool,
     warned: bool,
+    /// the last reported position and when it came
+    last: Option<(usize, i32, i32, Instant)>,
+    /// the step the chip is put ahead by, in buffer pixels
+    lead: (i32, i32),
+    settle: Option<Instant>,
 }
 
 /// Starts companion mode, or stops it when it already runs, so one keybind
@@ -146,7 +169,10 @@ fn run(args: &Args) -> Result<(), String> {
 
     let theme = Theme::load(args.theme.clone(), args.font.clone());
     let fonts = Fonts::load(theme.font_family.as_deref(), find_font);
-    let raw = RawPool::new(4096, &shm).map_err(|e| e.to_string())?;
+    let reads = (0..READS)
+        .map(|_| RawPool::new(4096, &shm).map(|pool| Read { pool, buf: None, shot: Shot::default(), busy: None }))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
     let mut app = App {
         registry: RegistryState::new(&globals),
         seats: SeatState::new(&globals, &qh),
@@ -160,13 +186,16 @@ fn run(args: &Args) -> Result<(), String> {
         opt: args.options(),
         pos: None,
         colour: None,
-        in_flight: None,
-        shot: Shot::default(),
-        raw,
-        raw_buf: None,
+        reads,
+        asked: None,
+        sent: 0,
+        shown: 0,
         last_read: Instant::now(),
         exit: false,
         warned: false,
+        last: None,
+        lead: (0, 0),
+        settle: None,
     };
     queue.roundtrip(&mut app).map_err(|e| e.to_string())?;
     queue.roundtrip(&mut app).map_err(|e| e.to_string())?;
@@ -223,6 +252,9 @@ fn run(args: &Args) -> Result<(), String> {
         queue.dispatch_pending(&mut app).map_err(|e| e.to_string())?;
         let Some(guard) = queue.prepare_read() else { continue };
         let mut wait = REFRESH.saturating_sub(app.last_read.elapsed());
+        if let Some(s) = app.settle {
+            wait = wait.min(s.saturating_duration_since(Instant::now()));
+        }
         for o in &app.outs {
             if let Some(d) = o.cur.due {
                 wait = wait.min(d.saturating_duration_since(Instant::now()));
@@ -236,7 +268,12 @@ fn run(args: &Args) -> Result<(), String> {
             drop(guard);
         }
         if app.last_read.elapsed() >= REFRESH {
-            app.capture(&qh);
+            app.capture(&qh, true);
+        }
+        if app.settle.is_some_and(|s| s <= Instant::now()) {
+            app.settle = None;
+            app.lead = (0, 0);
+            app.moved(&qh);
         }
         if app.pos.is_none() && app.colour.is_none() && started.elapsed() >= NO_POINTER {
             return Err("the compositor never reported where the pointer is, so companion mode cannot work here".into());
@@ -252,20 +289,25 @@ fn run(args: &Args) -> Result<(), String> {
 }
 
 impl App {
-    fn capture(&mut self, qh: &QueueHandle<Self>) {
-        if self.in_flight.is_some() {
-            return;
-        }
+    /// Reads the pixel under the pointer when it moved since the last read
+    /// was asked for, or always with `again`, while a read slot is free.
+    fn capture(&mut self, qh: &QueueHandle<Self>, again: bool) {
         let Some((i, bx, by)) = self.pos else {
             self.last_read = Instant::now();
             return;
         };
+        if !again && self.asked == self.pos {
+            return;
+        }
+        let Some(r) = self.reads.iter().position(|r| r.busy.is_none()) else { return };
         let o = &self.outs[i];
         let lx = ((bx as f64 / o.ratio).floor() as i32).clamp(0, (o.logical.0 - 1).max(0));
         let ly = ((by as f64 / o.ratio).floor() as i32).clamp(0, (o.logical.1 - 1).max(0));
-        self.shot = Shot::default();
-        self.screencopy.capture_output_region(0, &o.output, lx, ly, 1, 1, qh, i);
-        self.in_flight = Some((i, bx, by));
+        self.sent += 1;
+        self.reads[r].shot = Shot::default();
+        self.reads[r].busy = Some(self.sent);
+        self.screencopy.capture_output_region(0, &o.output, lx, ly, 1, 1, qh, r);
+        self.asked = self.pos;
         self.last_read = Instant::now();
     }
 
@@ -294,6 +336,7 @@ impl App {
             let mut shifted = false;
             if here {
                 let (_, bx, by) = self.pos.unwrap();
+                let (bx, by) = (bx + self.lead.0, by + self.lead.1);
                 let at = Self::place(o, (bx as f64 / o.ratio) as i32, (by as f64 / o.ratio) as i32);
                 if o.at != Some(at) {
                     o.layer.set_margin(at.1, 0, 0, at.0);
@@ -340,32 +383,34 @@ impl App {
         true
     }
 
-    fn buffer_for(&mut self, qh: &QueueHandle<Self>) -> Option<wl_buffer::WlBuffer> {
-        let format = self.shot.format?;
-        let (w, h, stride) = self.shot.size;
+    fn buffer_for(&mut self, r: usize, qh: &QueueHandle<Self>) -> Option<wl_buffer::WlBuffer> {
+        let read = &mut self.reads[r];
+        let format = read.shot.format?;
+        let (w, h, stride) = read.shot.size;
         let key = (w, h, stride, format);
-        if let Some((b, k)) = &self.raw_buf {
+        if let Some((b, k)) = &read.buf {
             if *k == key {
                 return Some(b.clone());
             }
         }
-        if let Some((b, _)) = self.raw_buf.take() {
+        if let Some((b, _)) = read.buf.take() {
             b.destroy();
         }
         let len = (stride * h) as usize;
-        if self.raw.len() < len {
-            self.raw.resize(len).ok()?;
+        if read.pool.len() < len {
+            read.pool.resize(len).ok()?;
         }
-        let b = self.raw.create_buffer(0, w, h, stride, format, (), qh);
-        self.raw_buf = Some((b.clone(), key));
+        let b = read.pool.create_buffer(0, w, h, stride, format, (), qh);
+        read.buf = Some((b.clone(), key));
         Some(b)
     }
 
-    fn read_pixel(&mut self) -> Option<[u8; 3]> {
-        let format = self.shot.format?;
-        let (w, h, stride) = self.shot.size;
+    fn read_pixel(&mut self, r: usize) -> Option<[u8; 3]> {
+        let read = &mut self.reads[r];
+        let format = read.shot.format?;
+        let (w, h, stride) = read.shot.size;
         let at = ((h / 2) * stride + (w / 2) * 4) as usize;
-        let px = self.raw.mmap().get(at..at + 4)?.to_vec();
+        let px = read.pool.mmap().get(at..at + 4)?.to_vec();
         match format {
             wl_shm::Format::Xrgb8888 | wl_shm::Format::Argb8888 => Some([px[2], px[1], px[0]]),
             wl_shm::Format::Xbgr8888 | wl_shm::Format::Abgr8888 => Some([px[0], px[1], px[2]]),
@@ -375,24 +420,26 @@ impl App {
 }
 
 impl Dispatch<ZwlrScreencopyFrameV1, usize> for App {
-    fn event(app: &mut App, frame: &ZwlrScreencopyFrameV1, ev: zwlr_screencopy_frame_v1::Event, _: &usize, _: &Connection, qh: &QueueHandle<App>) {
+    fn event(app: &mut App, frame: &ZwlrScreencopyFrameV1, ev: zwlr_screencopy_frame_v1::Event, r: &usize, _: &Connection, qh: &QueueHandle<App>) {
         use zwlr_screencopy_frame_v1::Event;
+        let r = *r;
         match ev {
             Event::Buffer { format, width, height, stride } => {
+                let shot = &mut app.reads[r].shot;
                 if let WEnum::Value(f) = format {
                     if matches!(f, wl_shm::Format::Xrgb8888 | wl_shm::Format::Argb8888 | wl_shm::Format::Xbgr8888 | wl_shm::Format::Abgr8888)
-                        && app.shot.format.is_none()
+                        && shot.format.is_none()
                     {
-                        app.shot.format = Some(f);
-                        app.shot.size = (width as i32, height as i32, stride as i32);
+                        shot.format = Some(f);
+                        shot.size = (width as i32, height as i32, stride as i32);
                     }
                 }
             }
-            Event::BufferDone => match app.buffer_for(qh) {
+            Event::BufferDone => match app.buffer_for(r, qh) {
                 Some(b) => frame.copy(&b),
                 None => {
                     frame.destroy();
-                    app.in_flight = None;
+                    app.reads[r].busy = None;
                     if !app.warned {
                         eprintln!("huepick: no usable buffer format for the pixel copy");
                         app.warned = true;
@@ -401,17 +448,19 @@ impl Dispatch<ZwlrScreencopyFrameV1, usize> for App {
             },
             Event::Ready { .. } => {
                 frame.destroy();
-                let asked = app.in_flight.take();
-                if let Some(c) = app.read_pixel() {
-                    if app.colour.is_none() {
-                        eprintln!("huepick: first colour {}", huepick_core::colour::hex(c));
+                let sent = app.reads[r].busy.take();
+                // Reads can finish out of order; an older one never replaces a newer colour.
+                if let (Some(n), Some(c)) = (sent, app.read_pixel(r)) {
+                    if n > app.shown {
+                        if app.colour.is_none() {
+                            eprintln!("huepick: first colour {}", huepick_core::colour::hex(c));
+                        }
+                        app.shown = n;
+                        app.colour = Some(c);
                     }
-                    app.colour = Some(c);
                 }
                 app.moved(qh);
-                if asked != app.pos {
-                    app.capture(qh);
-                }
+                app.capture(qh, false);
             }
             Event::Failed => {
                 if !app.warned {
@@ -419,7 +468,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, usize> for App {
                     app.warned = true;
                 }
                 frame.destroy();
-                app.in_flight = None;
+                app.reads[r].busy = None;
             }
             _ => {}
         }
@@ -441,13 +490,22 @@ impl Dispatch<ExtImageCopyCaptureCursorSessionV1, usize> for App {
                 if app.pos.is_none() {
                     eprintln!("huepick: pointer on output {i} at {x},{y}");
                 }
+                let now = Instant::now();
+                app.lead = match app.last {
+                    Some((p, lx, ly, t)) if p == *i && now - t < SETTLE => (x - lx, y - ly),
+                    _ => (0, 0),
+                };
+                app.last = Some((*i, x, y, now));
+                app.settle = (app.lead != (0, 0)).then(|| now + SETTLE);
                 app.pos = Some((*i, x, y));
-                app.capture(qh);
+                app.capture(qh, false);
                 app.moved(qh);
             }
             Event::Leave => {
                 if matches!(app.pos, Some((p, _, _)) if p == *i) {
                     app.pos = None;
+                    app.lead = (0, 0);
+                    app.settle = None;
                     app.moved(qh);
                 }
             }

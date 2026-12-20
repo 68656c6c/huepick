@@ -222,3 +222,18 @@ pub fn attach_console() -> bool {
     }
     true
 }
+
+/// GDI and USER objects this process holds. With HUEPICK_DEBUG set, the
+/// picker and the companion print them at the start and the end, so a
+/// leak per frame shows as a growing count.
+fn gui_objects() -> (u32, u32) {
+    use windows_sys::Win32::System::Threading::{GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetGuiResources};
+    unsafe { (GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS), GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS)) }
+}
+
+fn debug_objects(when: &str) {
+    if std::env::var_os("HUEPICK_DEBUG").is_some() {
+        let (gdi, user) = gui_objects();
+        eprintln!("huepick: {when}: {gdi} GDI objects, {user} USER objects");
+    }
+}

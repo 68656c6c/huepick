@@ -1,5 +1,5 @@
 //! Companion mode: a click-through layered window by the pointer naming the
-//! colour under it. A low-level mouse hook moves the window as the pointer
+//! colour under it. A low-level mouse hook has the window moved as the pointer
 //! moves, so it keeps up at any refresh rate; a worker thread reads the pixel
 //! under the pointer, since a screen read can stall for a frame, and the chip
 //! is drawn again only when that colour changes. The window is kept out of
@@ -9,7 +9,7 @@ use std::{
     cell::RefCell,
     mem::zeroed,
     ptr::{null, null_mut},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     time::Duration,
 };
 
@@ -49,6 +49,11 @@ const CLR_INVALID: u32 = 0xffff_ffff;
 const WM_COLOUR: u32 = WM_APP + 1;
 
 static STOP: AtomicBool = AtomicBool::new(false);
+/// From the hook: the pointer moved; the newest position is in `POINTER`.
+const WM_MOVED: u32 = WM_APP + 2;
+static POINTER: AtomicU64 = AtomicU64::new(0);
+static MOVE_POSTED: AtomicBool = AtomicBool::new(false);
+static CHIP_HWND: AtomicUsize = AtomicUsize::new(0);
 
 struct Chip {
     hwnd: HWND,
@@ -129,6 +134,7 @@ fn run(args: &Args) -> Result<(), String> {
     };
     CHIP_STATE.with(|s| *s.borrow_mut() = Some(chip));
 
+    CHIP_HWND.store(hwnd as usize, Ordering::Relaxed);
     let hook = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), instance(), 0) };
     if hook.is_null() {
         return Err("cannot watch the pointer".into());
@@ -136,6 +142,7 @@ fn run(args: &Args) -> Result<(), String> {
     let target = hwnd as usize;
     let reader = std::thread::spawn(move || read_loop(target as HWND));
     eprintln!("huepick: companion on; run it again to stop");
+    super::debug_objects("companion up");
     unsafe {
         let mut msg: MSG = zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
@@ -146,6 +153,7 @@ fn run(args: &Args) -> Result<(), String> {
     }
     STOP.store(true, Ordering::Relaxed);
     let _ = reader.join();
+    super::debug_objects("companion done");
     CHIP_STATE.with(|s| s.borrow_mut().take());
     Ok(())
 }
@@ -176,22 +184,34 @@ fn read_loop(hwnd: HWND) {
     unsafe { ReleaseDC(null_mut(), screen) };
 }
 
+/// Input for the whole desktop waits while a low-level hook runs, so it only
+/// notes the position and posts one message; the window moves after.
 unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code >= 0 && wp as u32 == WM_MOUSEMOVE {
         let p = unsafe { (*(lp as *const MSLLHOOKSTRUCT)).pt };
-        CHIP_STATE.with(|s| {
-            if let Ok(mut g) = s.try_borrow_mut() {
-                if let Some(c) = g.as_mut() {
-                    c.follow(p);
-                }
-            }
-        });
+        POINTER.store(((p.x as u32 as u64) << 32) | p.y as u32 as u64, Ordering::Relaxed);
+        if !MOVE_POSTED.swap(true, Ordering::Relaxed) {
+            unsafe { PostMessageW(CHIP_HWND.load(Ordering::Relaxed) as HWND, WM_MOVED, 0, 0) };
+        }
     }
     unsafe { CallNextHookEx(null_mut(), code, wp, lp) }
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        WM_MOVED => {
+            MOVE_POSTED.store(false, Ordering::Relaxed);
+            let v = POINTER.load(Ordering::Relaxed);
+            let p = POINT { x: (v >> 32) as u32 as i32, y: v as u32 as i32 };
+            CHIP_STATE.with(|s| {
+                if let Ok(mut g) = s.try_borrow_mut() {
+                    if let Some(chip) = g.as_mut() {
+                        chip.follow(p);
+                    }
+                }
+            });
+            0
+        }
         WM_COLOUR => {
             let c = wp as u32;
             CHIP_STATE.with(|s| {

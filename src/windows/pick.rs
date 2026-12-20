@@ -16,7 +16,10 @@ use huepick_core::{
 };
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-    Graphics::Gdi::{BeginPaint, DIB_RGB_COLORS, EndPaint, InvalidateRect, PAINTSTRUCT, SetDIBitsToDevice},
+    Graphics::Gdi::{
+        BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, EndPaint, HDC, InvalidateRect, PAINTSTRUCT,
+        SRCCOPY, SelectObject,
+    },
     UI::{
         Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE, VK_MENU, VK_RETURN, VK_SPACE, VK_TAB},
         WindowsAndMessaging::{
@@ -44,7 +47,11 @@ struct Win {
     dimmed: Pixmap,
     view_mode: Vision,
     out: Pixmap,
-    bgra: Vec<u8>,
+    /// The frame as BGRA in a DIB section, so a region can be blitted on its own.
+    mem: HDC,
+    bits: *mut u8,
+    /// Regions converted but not yet on screen.
+    pending: Vec<RECT>,
     u: f32,
     sel: Option<Selection>,
     dirty: bool,
@@ -106,6 +113,17 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
         }
         let (w, h) = (shot.width(), shot.height());
         let view = render::filter_frame(&shot, opt.vision, opt.severity);
+        let (mem, bits) = unsafe {
+            let mem = CreateCompatibleDC(null_mut());
+            let bmi = bitmap_info(w, h);
+            let mut bits = null_mut();
+            let dib = CreateDIBSection(mem, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            if dib.is_null() || bits.is_null() {
+                return Err("cannot allocate the overlay".into());
+            }
+            SelectObject(mem, dib);
+            (mem, bits as *mut u8)
+        };
         wins.push(Win {
             hwnd,
             origin: (r.left, r.top),
@@ -113,7 +131,9 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
             view,
             view_mode: opt.vision,
             out: Pixmap::new(w, h).unwrap(),
-            bgra: vec![0; (w * h * 4) as usize],
+            mem,
+            bits,
+            pending: Vec::new(),
             u: m.scale,
             sel: None,
             dirty: true,
@@ -141,6 +161,7 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
     }
     let hwnds: Vec<HWND> = st.wins.iter().map(|w| w.hwnd).collect();
     let focus = hwnds[st.active.unwrap_or(0)];
+    super::debug_objects("picker up");
     STATE.with(|s| *s.borrow_mut() = Some(st));
 
     unsafe {
@@ -156,6 +177,7 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
         }
     }
     let st = STATE.with(|s| s.borrow_mut().take());
+    super::debug_objects("picker done");
     for h in hwnds {
         unsafe { DestroyWindow(h) };
     }
@@ -171,12 +193,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     // back (ReleaseCapture does); that one gets the default handling.
     let handled = STATE.with(|s| {
         let mut g = s.try_borrow_mut().ok()?;
-        let st = g.as_mut()?;
-        let r = st.handle(hwnd, msg, wp, lp);
-        for i in 0..st.wins.len() {
-            st.flush(i);
-        }
-        r
+        g.as_mut()?.handle(hwnd, msg, wp, lp)
     });
     match handled {
         Some(r) => r,
@@ -321,13 +338,18 @@ impl State {
         self.invalidate(i);
     }
 
+    /// Marks a window for redrawing. The drawing waits for WM_PAINT, which
+    /// Windows sends only once input is drained, so a fast mouse costs one
+    /// frame per paint instead of one per event.
     fn invalidate(&mut self, i: usize) {
-        self.wins[i].dirty = true;
+        let w = &mut self.wins[i];
+        w.dirty = true;
+        let r = RECT { left: 0, top: 0, right: 1, bottom: 1 };
+        unsafe { InvalidateRect(w.hwnd, &r, 0) };
     }
 
-    /// Draws a window that changed, after each message. Only the regions the
-    /// old and new frame drew over are converted and repainted: a full
-    /// monitor per pointer move is what made the overlay lag.
+    /// Draws a window that changed. Only the regions the old and new frame drew
+    /// over are converted and blitted, not the whole monitor.
     fn flush(&mut self, i: usize) {
         let w = &mut self.wins[i];
         if !w.dirty {
@@ -358,26 +380,33 @@ impl State {
                 continue;
             }
             let stride = width as usize * 4;
+            let bgra = unsafe { std::slice::from_raw_parts_mut(w.bits, stride * height as usize) };
             for row in y0 as usize..y1 as usize {
                 let span = row * stride + x0 as usize * 4..row * stride + x1 as usize * 4;
-                to_bgra(&w.out.data()[span.clone()], &mut w.bgra[span]);
+                to_bgra(&w.out.data()[span.clone()], &mut bgra[span]);
             }
             let r = RECT { left: x0, top: y0, right: x1, bottom: y1 };
             unsafe { InvalidateRect(w.hwnd, &r, 0) };
+            w.pending.push(r);
         }
         w.drawn = Some(drawn);
         w.had_sel = w.sel.is_some();
     }
 
-    /// Copies what changed to the window; BeginPaint clips to those regions.
     fn paint(&mut self, i: usize) {
-        let w = &self.wins[i];
-        let (width, height) = (w.out.width(), w.out.height());
-        let bmi = bitmap_info(width, height);
+        self.flush(i);
+        let w = &mut self.wins[i];
         unsafe {
             let mut ps: PAINTSTRUCT = zeroed();
             let hdc = BeginPaint(w.hwnd, &mut ps);
-            SetDIBitsToDevice(hdc, 0, 0, width, height, 0, 0, 0, height, w.bgra.as_ptr().cast(), &bmi, DIB_RGB_COLORS);
+            let mut regions = std::mem::take(&mut w.pending);
+            if regions.is_empty() {
+                // uncovered or first shown: Windows asks for what it lost
+                regions.push(ps.rcPaint);
+            }
+            for r in regions {
+                BitBlt(hdc, r.left, r.top, r.right - r.left, r.bottom - r.top, w.mem, r.left, r.top, SRCCOPY);
+            }
             EndPaint(w.hwnd, &ps);
         }
     }

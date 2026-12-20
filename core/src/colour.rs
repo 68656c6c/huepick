@@ -250,7 +250,7 @@ impl CopyFormat {
     /// The colour as CSS, ready to paste.
     pub fn value(self, rgb: [u8; 3]) -> String {
         match self {
-            CopyFormat::Hex => hex(rgb),
+            CopyFormat::Hex => hex(rgb).to_uppercase(),
             CopyFormat::Rgb => format!("rgb({}, {}, {})", rgb[0], rgb[1], rgb[2]),
             CopyFormat::Hsl => {
                 let [h, s, l] = hsl(rgb);
@@ -264,14 +264,7 @@ impl CopyFormat {
     }
 
     fn state_path() -> Option<std::path::PathBuf> {
-        use std::path::PathBuf;
-        #[cfg(windows)]
-        let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
-        #[cfg(not(windows))]
-        let base = std::env::var_os("XDG_STATE_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
-        Some(base.join("huepick/copy-format"))
+        crate::state_file("copy-format")
     }
 
     /// The format chosen last time, hex before the first choice.
@@ -473,7 +466,7 @@ mod tests {
     #[test]
     fn copy_formats_are_css() {
         let c = [161, 135, 58];
-        assert_eq!(CopyFormat::Hex.value(c), "#a1873a");
+        assert_eq!(CopyFormat::Hex.value(c), "#A1873A");
         assert_eq!(CopyFormat::Rgb.value(c), "rgb(161, 135, 58)");
         assert!(CopyFormat::Hsl.value(c).starts_with("hsl(45, 47%, 43%"));
         assert!(CopyFormat::Oklch.value(c).starts_with("oklch(0."));

@@ -363,14 +363,6 @@ fn draw(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Option
     // the sample itself stays undimmed
     restore(out, fr.base, (s.rect.0 as i32, s.rect.1 as i32, s.rect.2 as i32, s.rect.3 as i32));
 
-    let (cx, cy) = sel.cursor;
-    drawn.push(rect(0.0, cy, w, 1.0));
-    drawn.push(rect(cx, 0.0, 1.0, h));
-    line(out, 0.0, cy + 0.5, rx - 4.0 * u, cy + 0.5, 1.0, theme.primary, 0.3);
-    line(out, rx + rw + 4.0 * u, cy + 0.5, w, cy + 0.5, 1.0, theme.primary, 0.3);
-    line(out, cx + 0.5, 0.0, cx + 0.5, ry - 4.0 * u, 1.0, theme.primary, 0.3);
-    line(out, cx + 0.5, ry + rh + 4.0 * u, cx + 0.5, h, 1.0, theme.primary, 0.3);
-
     // The accent from 68656c6c.com: bracket corners and a figure tag on the sample.
     let pad = 3.0 * u;
     let (bx, by, bw, bh) = (rx - pad, ry - pad, rw + 2.0 * pad, rh + 2.0 * pad);
@@ -394,7 +386,26 @@ fn draw(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Option
     drawn.push(rect(bx - t2, by - t2, bw + 2.0 * t2, bh + 2.0 * t2));
     drawn.push(rect(bx, fy, fw, 20.0 * u));
 
-    drawn.push(card(out, fr, &s, &sel, (bx, by, bw, bh), theme, fonts, opt));
+    let c = card(out, fr, &s, &sel, (bx, by, bw, bh), theme, fonts, opt);
+    drawn.push(c);
+
+    // the crosshair, broken around the sample and the card
+    let (cx, cy) = sel.cursor;
+    drawn.push(rect(0.0, cy, w, 1.0));
+    drawn.push(rect(cx, 0.0, 1.0, h));
+    let (c0, c1) = ((c.0 as f32, c.1 as f32), ((c.0 + c.2) as f32, (c.1 + c.3) as f32));
+    for (a, b) in [(0.0, rx - 4.0 * u), (rx + rw + 4.0 * u, w)] {
+        let cut = (cy >= c0.1 && cy <= c1.1).then_some((c0.0, c1.0));
+        for (a, b) in outside(a, b, cut) {
+            line(out, a, cy + 0.5, b, cy + 0.5, 1.0, theme.primary, 0.3);
+        }
+    }
+    for (a, b) in [(0.0, ry - 4.0 * u), (ry + rh + 4.0 * u, h)] {
+        let cut = (cx >= c0.0 && cx <= c1.0).then_some((c0.1, c1.1));
+        for (a, b) in outside(a, b, cut) {
+            line(out, cx + 0.5, a, cx + 0.5, b, 1.0, theme.primary, 0.3);
+        }
+    }
     overlay_keys(out, &mut drawn, theme, fonts, opt, u);
     drawn
 }
@@ -404,6 +415,12 @@ fn overlay_keys(out: &mut Pixmap, drawn: &mut Vec<Region>, theme: &Theme, fonts:
         let (x, y) = overlay_keys_at(out.width(), u);
         drawn.push(keys(out, x, y, None, opt.keys_hover, theme, fonts, opt, u).bounds);
     }
+}
+
+/// The parts of a..b outside `cut`.
+fn outside(a: f32, b: f32, cut: Option<(f32, f32)>) -> Vec<(f32, f32)> {
+    let Some((lo, hi)) = cut else { return vec![(a, b)] };
+    [(a, b.min(lo)), (a.max(hi), b)].into_iter().filter(|(a, b)| b > a).collect()
 }
 
 fn vision_name(v: Vision) -> &'static str {
@@ -453,7 +470,7 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     let row = 30.0 * u;
     let vision_h = 12.0 * u + 22.0 * u + 4.0 * row + 6.0 * u;
     let area_h = if s.dominant.is_empty() { 0.0 } else { gap + 12.0 * u + 22.0 * u + s.dominant.len() as f32 * row + 6.0 * u };
-    let ch = pad + head_h + gap + values_h + gap + vision_h + area_h + 8.0 * u + 18.0 * u + pad;
+    let ch = pad + head_h + gap + values_h + gap + vision_h + area_h + pad;
 
     let mut x = b.0 + b.2 + 14.0 * u;
     if x + cw > w - 8.0 * u {
@@ -467,7 +484,7 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
         let g = i as f32 * 2.0 * u;
         fill_round(out, x - g, y - g + 4.0 * u, cw + 2.0 * g, ch + 2.0 * g, r_panel + g, [0, 0, 0], 0.035);
     }
-    fill_round(out, x, y, cw, ch, r_panel, theme.surface, 0.97);
+    fill_round(out, x, y, cw, ch, r_panel, theme.surface, 1.0);
     stroke_round(out, x, y, cw, ch, r_panel, u.max(1.0), theme.outline, 1.0);
 
     // header: swatch tile, name, description, hex chip
@@ -587,13 +604,8 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
             t.draw(out, &txt, ix + 132.0 * u, ry + 1.0 * u, theme.on_surface, 1.0);
             ry += row;
         }
-        cy += area_h - gap;
     }
 
-    let foot = "Click picks · drag for an area · Tab: view as · Alt: copy as · ? keys · Esc";
-    let ft = body(12.0);
-    let foot = ft.fit(foot, inner);
-    ft.draw(out, &foot, ix, cy + 10.0 * u, theme.on_surface_variant, 0.85);
     rect(x - 12.0 * u, y - 8.0 * u, cw + 24.0 * u, ch + 24.0 * u)
 }
 
@@ -636,54 +648,38 @@ fn corners(out: &mut Pixmap, (bx, by, bw, bh): (f32, f32, f32, f32), k: f32, t: 
     }
 }
 
-/// A group on the key reference: a title, a line on what it is for, and keys
-/// with what they do.
-pub struct KeyGroup<'a> {
-    pub title: &'a str,
-    pub note: &'a str,
-    pub rows: &'a [(&'a str, &'a str)],
-}
+/// A key and what it does. `keys` holds alternatives; a `+` inside one
+/// joins keys pressed together.
+pub type KeyRow<'a> = (&'a str, &'a [&'a str]);
+
+/// Rows of the key reference that belong together.
+pub type KeyGroup<'a> = &'a [KeyRow<'a>];
 
 /// The overlay's keys.
 pub const PICKER_KEYS: &[KeyGroup<'static>] = &[
-    KeyGroup {
-        title: "Pick",
-        note: "Point at a colour, or drag over an area for its average.",
-        rows: &[
-            ("Click · Enter", "pick the colour or the area"),
-            ("Drag", "sample an area"),
-            ("Scroll", "grow or shrink the sample square"),
-        ],
-    },
-    KeyGroup {
-        title: "See",
-        note: "The screen as other eyes see it, and this card.",
-        rows: &[("Tab", "normal, protan, deutan, tritan, greyscale"), ("?", "show or hide this card")],
-    },
-    KeyGroup {
-        title: "Copy",
-        note: "What a pick puts on the clipboard; kept for next time.",
-        rows: &[("Alt", "hex, RGB, HSL or OKLCH, as CSS")],
-    },
-    KeyGroup {
-        title: "Leave",
-        note: "Nothing is picked or copied.",
-        rows: &[("Esc", "close this card, else cancel"), ("Right click", "drop a drag, else cancel")],
-    },
+    &[
+        ("Pick the colour or the area", &["Click", "Enter"]),
+        ("Sample an area", &["Drag"]),
+        ("Grow or shrink the sample", &["Scroll"]),
+    ],
+    &[
+        ("See it as colour blind eyes do", &["Tab"]),
+        ("Change what gets copied", &["Alt"]),
+        ("Show or hide this card", &["?"]),
+    ],
+    &[("Close this card or cancel", &["Esc"]), ("Drop a drag or cancel", &["Right click"])],
 ];
 
-const KEYS_W: f32 = 440.0;
+const KEYS_W: f32 = 420.0;
 /// Room around the panel for its shadow and corners.
 const KEYS_MARGIN: f32 = 14.0;
-const KEYS_PAD: f32 = 20.0;
+const KEYS_PAD: f32 = 22.0;
 /// The tag and the close button.
-const KEYS_HEAD: f32 = 30.0;
-/// Heading and note of a group.
-const KEYS_GROUP_HEAD: f32 = 46.0;
-const KEYS_ROW: f32 = 34.0;
-const KEYS_CHIP: f32 = 24.0;
+const KEYS_HEAD: f32 = 26.0;
+const KEYS_ROW: f32 = 38.0;
+const KEYS_CHIP: f32 = 26.0;
 /// Between groups, with the divider in the middle.
-const KEYS_GAP: f32 = 24.0;
+const KEYS_GAP: f32 = 22.0;
 const KEYS_CLOSE_R: f32 = 13.0;
 
 /// Where the key reference was drawn, in buffer pixels.
@@ -701,27 +697,23 @@ impl KeysLayout {
     }
 }
 
-fn key_groups<'a>(extra: Option<&'a KeyGroup<'a>>) -> impl Iterator<Item = &'a KeyGroup<'a>> {
-    PICKER_KEYS.iter().chain(extra)
+fn key_groups<'a>(extra: Option<KeyGroup<'a>>) -> impl Iterator<Item = KeyGroup<'a>> {
+    PICKER_KEYS.iter().copied().chain(extra)
 }
 
 /// Logical size of the key reference, with an `extra` group after the
 /// overlay's.
-pub fn keys_size(extra: Option<&KeyGroup>) -> (f32, f32) {
+pub fn keys_size(extra: Option<KeyGroup>) -> (f32, f32) {
     let groups: Vec<_> = key_groups(extra).collect();
-    let rows: usize = groups.iter().map(|g| g.rows.len()).sum();
-    let h = 2.0 * KEYS_PAD
-        + KEYS_HEAD
-        + groups.len() as f32 * (KEYS_GROUP_HEAD + KEYS_GAP)
-        + rows as f32 * KEYS_ROW
-        - (KEYS_ROW - KEYS_CHIP);
+    let rows: usize = groups.iter().map(|g| g.len()).sum();
+    let h = 2.0 * KEYS_PAD + KEYS_HEAD + groups.len() as f32 * KEYS_GAP + rows as f32 * KEYS_ROW - (KEYS_ROW - KEYS_CHIP);
     (KEYS_W + 2.0 * KEYS_MARGIN, h + 2.0 * KEYS_MARGIN)
 }
 
 /// The key reference at (x, y), the top left of `keys_size` times `u`;
 /// `hover` lights the close button.
 #[allow(clippy::too_many_arguments)]
-pub fn keys(out: &mut Pixmap, x: f32, y: f32, extra: Option<&KeyGroup>, hover: bool, theme: &Theme, fonts: &Fonts, opt: &Options, u: f32) -> KeysLayout {
+pub fn keys(out: &mut Pixmap, x: f32, y: f32, extra: Option<KeyGroup>, hover: bool, theme: &Theme, fonts: &Fonts, opt: &Options, u: f32) -> KeysLayout {
     let (sw, sh) = keys_size(extra);
     let m = KEYS_MARGIN * u;
     let (px, py, pw, ph) = (x + m, y + m, sw * u - 2.0 * m, sh * u - 2.0 * m);
@@ -737,10 +729,10 @@ pub fn keys(out: &mut Pixmap, x: f32, y: f32, extra: Option<&KeyGroup>, hover: b
 
     let pad = KEYS_PAD * u;
     let (ix, mut cy) = (px + pad, py + pad);
-    let inner = pw - 2.0 * pad;
+    let right = px + pw - pad;
 
     let tag = Text { font: &fonts.label, px: 11.0 * u, tracking: 1.3 * u };
-    tag.draw(out, "FIG. 00 // KEYS", ix, cy + 7.0 * u, theme.primary, 0.9);
+    tag.draw(out, "FIG. 00 // KEYS", ix, cy + 5.0 * u, theme.primary, 0.9);
     let close = keys_close(x, y, u);
     let cr = KEYS_CLOSE_R * u;
     let (ccx, ccy) = (close.0 as f32 + 2.0 + cr, close.1 as f32 + 2.0 + cr);
@@ -755,25 +747,48 @@ pub fn keys(out: &mut Pixmap, x: f32, y: f32, extra: Option<&KeyGroup>, hover: b
     line(out, ccx - arm, ccy + arm, ccx + arm, ccy - arm, lw, cross, 1.0);
     cy += KEYS_HEAD * u;
 
-    let section = Text { font: &fonts.bold, px: 15.0 * u, tracking: 0.0 };
-    let note = Text { font: &fonts.body, px: 12.5 * u, tracking: 0.0 };
-    let key = Text { font: &fonts.bold, px: 12.5 * u, tracking: 0.0 };
-    let desc = Text { font: &fonts.body, px: 13.5 * u, tracking: 0.0 };
-    let key_w = 150.0 * u;
+    let desc = Text { font: &fonts.body, px: 14.5 * u, tracking: 0.0 };
+    let key = Text { font: &fonts.bold, px: 13.0 * u, tracking: 0.0 };
+    let joint = Text { font: &fonts.body, px: 12.5 * u, tracking: 0.0 };
+    let chip_h = KEYS_CHIP * u;
+    let chip_w = |k: &str| key.width(k) + 18.0 * u;
+    let sep = 8.0 * u;
     for g in key_groups(extra) {
-        // a hairline divider in the middle of the gap above every group
+        // a hairline in the middle of the gap above every group
         cy += KEYS_GAP * u / 2.0;
-        fill(out, ix, cy, inner, u.max(1.0), theme.outline, 1.0);
+        fill(out, ix, cy, right - ix, u.max(1.0), theme.outline, 1.0);
         cy += KEYS_GAP * u / 2.0;
-        section.draw(out, g.title, ix, cy, theme.primary, 1.0);
-        note.draw(out, &note.fit(g.note, inner), ix, cy + 21.0 * u, theme.on_surface_variant, 0.9);
-        cy += KEYS_GROUP_HEAD * u;
-        for (k, d) in g.rows {
-            let kw = key.width(k) + 20.0 * u;
-            fill_round(out, ix, cy, kw, KEYS_CHIP * u, 6.0 * u * rad, theme.primary, 0.16);
-            stroke_round(out, ix, cy, kw, KEYS_CHIP * u, 6.0 * u * rad, u.max(1.0), theme.outline, 1.0);
-            key.draw(out, k, ix + 10.0 * u, cy + 4.5 * u, theme.on_surface, 1.0);
-            desc.draw(out, &desc.fit(d, inner - key_w), ix + key_w, cy + 3.5 * u, theme.on_surface, 1.0);
+        for (what, alts) in g {
+            // the keys sit flush right: lay them out from the right edge
+            let mut parts: Vec<(&str, bool)> = Vec::new();
+            for (n, alt) in alts.iter().enumerate() {
+                if n > 0 {
+                    parts.push(("or", false));
+                }
+                for (j, k) in alt.split('+').enumerate() {
+                    if j > 0 {
+                        parts.push(("+", false));
+                    }
+                    parts.push((k, true));
+                }
+            }
+            let width = |(s, chip): &(&str, bool)| if *chip { chip_w(s) } else { joint.width(s) };
+            let total: f32 = parts.iter().map(width).sum::<f32>() + sep * (parts.len() - 1) as f32;
+            let mut kx = right - total;
+            for p in &parts {
+                let (s, chip) = *p;
+                if chip {
+                    let w = chip_w(s);
+                    fill_round(out, kx, cy, w, chip_h, 6.0 * u * rad, theme.primary, 0.16);
+                    stroke_round(out, kx, cy, w, chip_h, 6.0 * u * rad, u.max(1.0), theme.outline, 1.0);
+                    key.draw(out, s, kx + 9.0 * u, cy + (chip_h - key.ascent()) / 2.0 - 1.0 * u, theme.on_surface, 1.0);
+                } else {
+                    joint.draw(out, s, kx, cy + (chip_h - joint.ascent()) / 2.0 - 1.0 * u, theme.on_surface_variant, 1.0);
+                }
+                kx += width(p) + sep;
+            }
+            let room = right - total - ix - 12.0 * u;
+            desc.draw(out, &desc.fit(what, room), ix, cy + (chip_h - desc.ascent()) / 2.0 - 1.0 * u, theme.on_surface, 1.0);
             cy += KEYS_ROW * u;
         }
     }
@@ -798,6 +813,6 @@ fn keys_close(x: f32, y: f32, u: f32) -> Region {
     let m = KEYS_MARGIN * u;
     let cr = KEYS_CLOSE_R * u;
     let ccx = x + sw * u - m - KEYS_PAD * u - cr;
-    let ccy = y + m + KEYS_PAD * u + cr - 3.0 * u;
+    let ccy = y + m + KEYS_PAD * u + cr - 5.0 * u;
     rect(ccx - cr, ccy - cr, 2.0 * cr, 2.0 * cr)
 }

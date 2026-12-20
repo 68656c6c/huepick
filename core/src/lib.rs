@@ -108,3 +108,28 @@ mod tests {
         assert_eq!(s, 1);
     }
 }
+
+/// A file in huepick's state directory: `$XDG_STATE_HOME/huepick` on Linux,
+/// `%LOCALAPPDATA%\huepick` on Windows.
+pub fn state_file(name: &str) -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
+    #[cfg(not(windows))]
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
+    Some(base.join("huepick").join(name))
+}
+
+/// True the first time it is asked about `name`, and never again.
+pub fn first_time(name: &str) -> bool {
+    let Some(p) = state_file(name) else { return false };
+    if p.exists() {
+        return false;
+    }
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    std::fs::write(p, "").is_ok()
+}

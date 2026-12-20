@@ -13,18 +13,20 @@ use std::{
 
 use huepick_core::theme::Theme;
 use windows_sys::Win32::{
-    Foundation::{GlobalFree, HINSTANCE, HWND},
+    Foundation::{ERROR_ALREADY_EXISTS, GetLastError, GlobalFree, HINSTANCE, HWND},
     Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER},
     System::{
         DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
         LibraryLoader::GetModuleHandleW,
         Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
         Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW},
+        Threading::CreateMutexW,
     },
     UI::{
         HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
         WindowsAndMessaging::{
-            CreateWindowExW, DestroyWindow, HWND_MESSAGE, IDC_ARROW, LoadCursorW, RegisterClassW, WNDCLASSW, WNDPROC,
+            CreateWindowExW, DestroyWindow, FindWindowW, HWND_MESSAGE, IDC_ARROW, LoadCursorW, RegisterClassW, WNDCLASSW,
+            WNDPROC,
         },
     },
 };
@@ -247,4 +249,18 @@ pub fn text_scale() -> f32 {
         let text = reg_dword(HKEY_CURRENT_USER, r"Software\Microsoft\Accessibility", "TextScaleFactor").unwrap_or(100);
         1.2 * text.clamp(100, 225) as f32 / 100.0
     })
+}
+
+/// True for the first process of `role` in this session; the mutex lives as
+/// long as the process does.
+fn first_of(role: &str) -> bool {
+    let name = wide(&format!(r"Local\huepick-{role}"));
+    let h = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
+    !h.is_null() && unsafe { GetLastError() } != ERROR_ALREADY_EXISTS
+}
+
+/// The window of another huepick process, by its class.
+fn find(class: &str) -> Option<HWND> {
+    let h = unsafe { FindWindowW(wide(class).as_ptr(), null()) };
+    (!h.is_null()).then_some(h)
 }

@@ -22,7 +22,7 @@ use windows_sys::Win32::{
         Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE},
         WindowsAndMessaging::{
             CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, GetWindowRect, HTCAPTION, HTCLIENT,
-            MSG, PostQuitMessage, SW_SHOW, SetForegroundWindow, ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow,
+            MSG, PostMessageW, PostQuitMessage, SW_SHOW, SetForegroundWindow, ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow,
             WM_CLOSE, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
             WS_EX_TOPMOST, WS_POPUP,
         },
@@ -46,6 +46,10 @@ thread_local! {
 }
 
 pub fn run(args: &Args) -> Result<(), String> {
+    if let Some(open) = super::find(CLASS) {
+        unsafe { PostMessageW(open, WM_CLOSE, 0, 0) };
+        return Ok(());
+    }
     super::dpi_aware();
     let (theme, fonts) = crate::theme_and_fonts(args);
 
@@ -54,14 +58,14 @@ pub fn run(args: &Args) -> Result<(), String> {
     let mon = unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST) };
     let r = capture::rect_of(mon).ok_or("no monitor")?;
     let u = capture::scale_of(mon);
-    let (lw, lh) = render::keys_size(Some(&tray::HOTKEYS));
+    let (lw, lh) = render::keys_size(Some(tray::HOTKEYS));
     let (w, h) = ((lw * u).ceil() as u32, (lh * u).ceil() as u32);
     let opt = args.options();
     // drawn once plain and once with the close button lit; hovering swaps them
     let mut cards = Vec::new();
     for hover in [false, true] {
         let mut pm = Pixmap::new(w, h).ok_or("empty card")?;
-        let layout = render::keys(&mut pm, 0.0, 0.0, Some(&tray::HOTKEYS), hover, &theme, &fonts, &opt, u);
+        let layout = render::keys(&mut pm, 0.0, 0.0, Some(tray::HOTKEYS), hover, &theme, &fonts, &opt, u);
         CLOSE.set(layout.close);
         cards.push(pm);
     }

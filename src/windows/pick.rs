@@ -79,6 +79,9 @@ thread_local! {
 }
 
 pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
+    if !super::first_of("pick") {
+        return Ok(None);
+    }
     super::dpi_aware();
     let (theme, fonts) = crate::theme_and_fonts(args);
     let monitors = capture::monitors();
@@ -90,7 +93,9 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
 
     let class = wide(CLASS);
     register_class(&class, Some(wndproc));
-    let opt = args.options();
+    let mut opt = args.options();
+    // the first pick ever opens with the keys up
+    opt.keys = huepick_core::first_time("seen-keys");
     let mut wins = Vec::new();
     for (m, shot) in monitors.iter().zip(shots) {
         let r = m.rect;

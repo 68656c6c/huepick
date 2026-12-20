@@ -42,6 +42,8 @@ use crate::Args;
 const CLASS: &str = "huepick-tray";
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_DONE: u32 = WM_APP + 2;
+/// Another launch found this tray running.
+const WM_AGAIN: u32 = WM_APP + 3;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
 const HK_PICK: i32 = 1;
@@ -78,6 +80,10 @@ struct Tray {
 static TRAY: Mutex<Option<usize>> = Mutex::new(None);
 
 pub fn run(args: &Args) -> Result<(), String> {
+    if let Some(running) = super::find(CLASS) {
+        unsafe { PostMessageW(running, WM_AGAIN, 0, 0) };
+        return Ok(());
+    }
     super::dpi_aware();
     let class = wide(CLASS);
     register_class(&class, Some(wndproc));
@@ -151,6 +157,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 WM_CONTEXTMENU => tray.menu(),
                 _ => {}
             }
+            0
+        }
+        WM_AGAIN => {
+            tray.balloon("huepick is already running", &format!("{} picks a colour, {} toggles the companion", PICK_KEY.1, COMPANION_KEY.1), false);
             0
         }
         WM_DONE => {
@@ -376,8 +386,4 @@ fn make_icon() -> HICON {
 }
 
 /// The tray's hotkeys, for the key reference.
-pub const HOTKEYS: KeyGroup<'static> = KeyGroup {
-    title: "Anywhere",
-    note: "While the tray runs; its menu has the same, and starts it with Windows.",
-    rows: &[(PICK_KEY.1, "pick a colour and copy it"), (COMPANION_KEY.1, "companion on or off")],
-};
+pub const HOTKEYS: KeyGroup<'static> = &[("Pick from anywhere", &[PICK_KEY.1]), ("Companion on or off", &[COMPANION_KEY.1])];

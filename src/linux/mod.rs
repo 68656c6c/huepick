@@ -30,3 +30,42 @@ pub fn notify(msg: &str) {
 pub fn base_theme() -> huepick_core::theme::Theme {
     huepick_core::theme::Theme::default()
 }
+
+/// The pid file of `role`, in the runtime directory.
+fn pid_file(role: &str) -> PathBuf {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    dir.join(format!("huepick-{role}.pid"))
+}
+
+/// The pid of a running huepick in `role`.
+fn running(role: &str) -> Option<i32> {
+    let pid = std::fs::read_to_string(pid_file(role)).ok()?.trim().parse::<i32>().ok()?;
+    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+    // the Nix wrapper runs the binary as .huepick-wrapped
+    (pid != std::process::id() as i32 && comm.trim().trim_start_matches('.').starts_with("huepick")).then_some(pid)
+}
+
+/// Stops a running huepick in `role`. True when there was one.
+fn stop(role: &str) -> bool {
+    let stopped = running(role).is_some_and(|pid| unsafe { libc::kill(pid, libc::SIGTERM) == 0 });
+    if stopped {
+        let _ = std::fs::remove_file(pid_file(role));
+    }
+    stopped
+}
+
+/// Marks this process as the one in `role` until it is dropped.
+struct Claim(&'static str);
+
+impl Claim {
+    fn take(role: &'static str) -> Claim {
+        let _ = std::fs::write(pid_file(role), std::process::id().to_string());
+        Claim(role)
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(pid_file(self.0));
+    }
+}

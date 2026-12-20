@@ -102,6 +102,10 @@ fn grim(output: &str) -> Result<Pixmap, String> {
 }
 
 pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
+    if super::running("pick").is_some() {
+        return Ok(None);
+    }
+    let _claim = super::Claim::take("pick");
     let conn = Connection::connect_to_env().map_err(|e| format!("no Wayland display: {e}"))?;
     let (globals, mut queue) = registry_queue_init(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
@@ -123,7 +127,7 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
         keyboard: None,
         theme,
         fonts,
-        opt: args.options(),
+        opt: Options { keys: huepick_core::first_time("seen-keys"), ..args.options() },
         hover_size: 1,
         scroll_acc: 0.0,
         closing_keys: false,

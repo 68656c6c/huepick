@@ -35,15 +35,11 @@ use crate::Args;
 
 const BTN_LEFT: u32 = 0x110;
 
-pub const GLOBAL: KeyGroup<'static> = KeyGroup {
-    title: "Commands",
-    note: "From a terminal, or a compositor keybind.",
-    rows: &[
-        ("huepick", "pick a colour, print and copy it"),
-        ("huepick companion", "companion on or off"),
-        ("huepick keys", "this card"),
-    ],
-};
+pub const GLOBAL: KeyGroup<'static> = &[
+    ("Pick a colour from a keybind", &["huepick"]),
+    ("Companion on or off", &["huepick companion"]),
+    ("This card", &["huepick keys"]),
+];
 
 struct App {
     registry: RegistryState,
@@ -71,6 +67,10 @@ struct App {
 }
 
 pub fn run(args: &Args) -> Result<(), String> {
+    if super::stop("keys") {
+        return Ok(());
+    }
+    let _claim = super::Claim::take("keys");
     let conn = Connection::connect_to_env().map_err(|e| format!("no Wayland display: {e}"))?;
     let (globals, mut queue) = registry_queue_init(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
@@ -79,7 +79,7 @@ pub fn run(args: &Args) -> Result<(), String> {
     let shm = Shm::bind(&globals, &qh).map_err(|_| "no wl_shm")?;
     let (theme, fonts) = crate::theme_and_fonts(args);
 
-    let (w, h) = render::keys_size(Some(&GLOBAL));
+    let (w, h) = render::keys_size(Some(GLOBAL));
     let surface = compositor.create_surface(&qh);
     // no output given: the compositor puts it on the focused one, centred
     let layer = layer_shell.create_layer_surface(&qh, surface, Layer::Overlay, Some("huepick-keys"), None);
@@ -120,11 +120,11 @@ impl App {
         if !self.configured {
             return;
         }
-        let (lw, lh) = render::keys_size(Some(&GLOBAL));
+        let (lw, lh) = render::keys_size(Some(GLOBAL));
         let s = self.scale;
         let (w, h) = ((lw.ceil() as i32) * s, (lh.ceil() as i32) * s);
         let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
-        self.close = render::keys(&mut pm, 0.0, 0.0, Some(&GLOBAL), self.hover, &self.theme, &self.fonts, &self.opt, s as f32).close;
+        self.close = render::keys(&mut pm, 0.0, 0.0, Some(GLOBAL), self.hover, &self.theme, &self.fonts, &self.opt, s as f32).close;
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
         for (d, src) in canvas.chunks_exact_mut(4).zip(pm.data().chunks_exact(4)) {
             d[0] = src[2];
@@ -157,7 +157,7 @@ impl App {
     /// the card, so its position relative to the grab is the step.
     fn drag(&mut self, dx: f64, dy: f64) {
         let Some((ow, oh)) = self.output else { return };
-        let (w, h) = render::keys_size(Some(&GLOBAL));
+        let (w, h) = render::keys_size(Some(GLOBAL));
         let (w, h) = (w.ceil() as i32, h.ceil() as i32);
         let (x, y) = self.at.unwrap_or(((ow - w) / 2, (oh - h) / 2));
         let next = ((x + dx.round() as i32).clamp(0, (ow - w).max(0)), (y + dy.round() as i32).clamp(0, (oh - h).max(0)));

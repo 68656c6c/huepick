@@ -386,26 +386,16 @@ fn draw(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Option
     drawn.push(rect(bx - t2, by - t2, bw + 2.0 * t2, bh + 2.0 * t2));
     drawn.push(rect(bx, fy, fw, 20.0 * u));
 
-    let c = card(out, fr, &s, &sel, (bx, by, bw, bh), theme, fonts, opt);
-    drawn.push(c);
+    drawn.push(card(out, fr, &s, &sel, (bx, by, bw, bh), theme, fonts, opt));
 
-    // the crosshair, broken around the sample and the card
+    // the crosshair runs over the card, broken only around the sample
     let (cx, cy) = sel.cursor;
     drawn.push(rect(0.0, cy, w, 1.0));
     drawn.push(rect(cx, 0.0, 1.0, h));
-    let (c0, c1) = ((c.0 as f32, c.1 as f32), ((c.0 + c.2) as f32, (c.1 + c.3) as f32));
-    for (a, b) in [(0.0, rx - 4.0 * u), (rx + rw + 4.0 * u, w)] {
-        let cut = (cy >= c0.1 && cy <= c1.1).then_some((c0.0, c1.0));
-        for (a, b) in outside(a, b, cut) {
-            line(out, a, cy + 0.5, b, cy + 0.5, 1.0, theme.primary, 0.3);
-        }
-    }
-    for (a, b) in [(0.0, ry - 4.0 * u), (ry + rh + 4.0 * u, h)] {
-        let cut = (cx >= c0.0 && cx <= c1.0).then_some((c0.1, c1.1));
-        for (a, b) in outside(a, b, cut) {
-            line(out, cx + 0.5, a, cx + 0.5, b, 1.0, theme.primary, 0.3);
-        }
-    }
+    line(out, 0.0, cy + 0.5, rx - 4.0 * u, cy + 0.5, 1.0, theme.primary, 0.3);
+    line(out, rx + rw + 4.0 * u, cy + 0.5, w, cy + 0.5, 1.0, theme.primary, 0.3);
+    line(out, cx + 0.5, 0.0, cx + 0.5, ry - 4.0 * u, 1.0, theme.primary, 0.3);
+    line(out, cx + 0.5, ry + rh + 4.0 * u, cx + 0.5, h, 1.0, theme.primary, 0.3);
     overlay_keys(out, &mut drawn, theme, fonts, opt, u);
     drawn
 }
@@ -415,12 +405,6 @@ fn overlay_keys(out: &mut Pixmap, drawn: &mut Vec<Region>, theme: &Theme, fonts:
         let (x, y) = overlay_keys_at(out.width(), u);
         drawn.push(keys(out, x, y, None, opt.keys_hover, theme, fonts, opt, u).bounds);
     }
-}
-
-/// The parts of a..b outside `cut`.
-fn outside(a: f32, b: f32, cut: Option<(f32, f32)>) -> Vec<(f32, f32)> {
-    let Some((lo, hi)) = cut else { return vec![(a, b)] };
-    [(a, b.min(lo)), (a.max(hi), b)].into_iter().filter(|(a, b)| b > a).collect()
 }
 
 fn vision_name(v: Vision) -> &'static str {

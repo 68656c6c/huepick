@@ -38,6 +38,8 @@ use wayland_protocols::ext::{
     },
     image_copy_capture::v1::client::{
         ext_image_copy_capture_cursor_session_v1::{self, ExtImageCopyCaptureCursorSessionV1},
+        ext_image_copy_capture_frame_v1::{self, ExtImageCopyCaptureFrameV1},
+        ext_image_copy_capture_session_v1::{self, ExtImageCopyCaptureSessionV1},
         ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1,
     },
 };
@@ -71,7 +73,10 @@ struct Out {
     dirty: bool,
     shown: bool,
     _source: ExtImageCaptureSourceV1,
-    _cursor: Option<ExtImageCopyCaptureCursorSessionV1>,
+    _cursor: ExtImageCopyCaptureCursorSessionV1,
+    /// Captures of the cursor image. Some compositors only report the
+    /// cursor position while its image is being captured.
+    cur: CursorCapture,
 }
 
 #[derive(Default)]
@@ -201,6 +206,7 @@ fn run(args: &Args) -> Result<(), String> {
 
         let source = sources.create_source(&o, &qh, ());
         let cursor = copy.create_pointer_cursor_session(&source, &pointer, &qh, i);
+        let session = cursor.get_capture_session(&qh, i);
         let px = (CHIP.0 as i32 * scale) * (CHIP.1 as i32 * scale) * 4;
         app.outs.push(Out {
             output: o,
@@ -214,7 +220,8 @@ fn run(args: &Args) -> Result<(), String> {
             dirty: true,
             shown: true,
             _source: source,
-            _cursor: Some(cursor),
+            _cursor: cursor,
+            cur: CursorCapture { session, pool: RawPool::new(64 * 64 * 4, &app.shm).map_err(|e| e.to_string())?, size: (0, 0), format: None, buf: None, busy: false, due: None },
         });
     }
     if app.outs.is_empty() {
@@ -226,7 +233,12 @@ fn run(args: &Args) -> Result<(), String> {
         queue.flush().map_err(|e| e.to_string())?;
         queue.dispatch_pending(&mut app).map_err(|e| e.to_string())?;
         let Some(guard) = queue.prepare_read() else { continue };
-        let wait = REFRESH.saturating_sub(app.last_read.elapsed());
+        let mut wait = REFRESH.saturating_sub(app.last_read.elapsed());
+        for o in &app.outs {
+            if let Some(d) = o.cur.due {
+                wait = wait.min(d.saturating_duration_since(Instant::now()));
+            }
+        }
         let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
         let n = unsafe { libc::poll(&mut pfd, 1, wait.as_millis() as i32) };
         if n > 0 {
@@ -236,6 +248,12 @@ fn run(args: &Args) -> Result<(), String> {
         }
         if app.last_read.elapsed() >= REFRESH {
             app.capture(&qh);
+        }
+        for i in 0..app.outs.len() {
+            if app.outs[i].cur.due.is_none_or(|d| d <= Instant::now()) {
+                app.outs[i].cur.due = None;
+                app.capture_cursor(i, &qh);
+            }
         }
     }
     Ok(())
@@ -515,3 +533,84 @@ impl ProvidesRegistryState for App {
 }
 
 smithay_client_toolkit::delegate_dispatch2!(App);
+
+/// Cursor frames are only taken to keep position events coming, at most this often.
+const CURSOR_EVERY: Duration = Duration::from_millis(16);
+
+struct CursorCapture {
+    session: ExtImageCopyCaptureSessionV1,
+    pool: RawPool,
+    size: (u32, u32),
+    format: Option<wl_shm::Format>,
+    buf: Option<(wl_buffer::WlBuffer, (u32, u32, wl_shm::Format))>,
+    busy: bool,
+    due: Option<Instant>,
+}
+
+impl App {
+    fn capture_cursor(&mut self, i: usize, qh: &QueueHandle<Self>) {
+        let c = &mut self.outs[i].cur;
+        let Some(format) = c.format else { return };
+        let (w, h) = c.size;
+        if c.busy || w == 0 || h == 0 {
+            return;
+        }
+        let key = (w, h, format);
+        if c.buf.as_ref().is_none_or(|(_, k)| *k != key) {
+            if let Some((b, _)) = c.buf.take() {
+                b.destroy();
+            }
+            let len = (w * h * 4) as usize;
+            if c.pool.len() < len && c.pool.resize(len).is_err() {
+                return;
+            }
+            let b = c.pool.create_buffer(0, w as i32, h as i32, w as i32 * 4, format, (), qh);
+            c.buf = Some((b, key));
+        }
+        let Some((b, _)) = &c.buf else { return };
+        let frame = c.session.create_frame(qh, i);
+        frame.attach_buffer(b);
+        frame.damage_buffer(0, 0, w as i32, h as i32);
+        frame.capture();
+        c.busy = true;
+    }
+}
+
+impl Dispatch<ExtImageCopyCaptureSessionV1, usize> for App {
+    fn event(app: &mut App, _: &ExtImageCopyCaptureSessionV1, ev: ext_image_copy_capture_session_v1::Event, i: &usize, _: &Connection, qh: &QueueHandle<App>) {
+        use ext_image_copy_capture_session_v1::Event;
+        let c = &mut app.outs[*i].cur;
+        match ev {
+            Event::BufferSize { width, height } => c.size = (width, height),
+            Event::ShmFormat { format: WEnum::Value(f) } => {
+                if c.format.is_none() || f == wl_shm::Format::Argb8888 {
+                    c.format = Some(f);
+                }
+            }
+            Event::Done => app.capture_cursor(*i, qh),
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<ExtImageCopyCaptureFrameV1, usize> for App {
+    fn event(app: &mut App, frame: &ExtImageCopyCaptureFrameV1, ev: ext_image_copy_capture_frame_v1::Event, i: &usize, _: &Connection, _: &QueueHandle<App>) {
+        use ext_image_copy_capture_frame_v1::Event;
+        match ev {
+            Event::Ready => {
+                frame.destroy();
+                let c = &mut app.outs[*i].cur;
+                c.busy = false;
+                c.due = Some(Instant::now() + CURSOR_EVERY);
+            }
+            // retried later; changed constraints also send a new Done
+            Event::Failed { .. } => {
+                frame.destroy();
+                let c = &mut app.outs[*i].cur;
+                c.busy = false;
+                c.due = Some(Instant::now() + Duration::from_millis(250));
+            }
+            _ => {}
+        }
+    }
+}

@@ -9,8 +9,10 @@ use std::{
     ptr::{null, null_mut},
     sync::Mutex,
 };
-
-use huepick_core::colour::{self, NameList};
+use huepick_core::{
+    colour::{self, NameList},
+    render::KeyGroup,
+};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
     Graphics::Gdi::{CreateBitmap, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject},
@@ -374,6 +376,8 @@ fn make_icon() -> HICON {
 }
 
 /// The tray's hotkeys, for the key reference.
-pub fn hotkeys() -> [(&'static str, &'static str); 2] {
-    [(PICK_KEY.1, "pick a colour and copy it"), (COMPANION_KEY.1, "companion on or off")]
-}
+pub const HOTKEYS: KeyGroup<'static> = KeyGroup {
+    title: "Anywhere",
+    note: "While the tray runs; its menu has the same, and starts it with Windows.",
+    rows: &[(PICK_KEY.1, "pick a colour and copy it"), (COMPANION_KEY.1, "companion on or off")],
+};

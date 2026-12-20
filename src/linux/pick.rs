@@ -84,6 +84,8 @@ struct App {
     opt: Options,
     hover_size: u32,
     scroll_acc: f64,
+    /// The press closed the key card; its release picks nothing.
+    closing_keys: bool,
     exit: bool,
     picked: Option<[u8; 3]>,
 }
@@ -124,6 +126,7 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
         opt: args.options(),
         hover_size: 1,
         scroll_acc: 0.0,
+        closing_keys: false,
         exit: false,
         picked: None,
     };
@@ -367,11 +370,20 @@ impl PointerHandler for App {
                     sel.cursor = pos;
                 }
                 PointerEventKind::Press { button, .. } if button == BTN_LEFT => {
+                    if self.opt.keys && render::overlay_keys_layout(self.surfs[i].out.width(), u).on_close(pos.0, pos.1) {
+                        self.opt.keys = false;
+                        self.closing_keys = true;
+                        self.redraw_all(qh);
+                        continue;
+                    }
                     if let Some(sel) = &mut self.surfs[i].sel {
                         sel.anchor = Some(pos);
                     }
                 }
                 PointerEventKind::Release { button, .. } if button == BTN_LEFT => {
+                    if std::mem::take(&mut self.closing_keys) {
+                        continue;
+                    }
                     if let Some(sel) = &mut self.surfs[i].sel {
                         sel.cursor = pos;
                     }

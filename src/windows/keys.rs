@@ -1,22 +1,31 @@
 //! `huepick keys`: the key reference on its own, centred on the monitor
-//! with the pointer, until a key, a click or a click elsewhere.
+//! with the pointer. Dragged by any part of the card; Esc, Q or its close
+//! button closes it.
 
 use std::{
+    cell::Cell,
     mem::zeroed,
     ptr::{null, null_mut},
 };
 
-use huepick_core::{Pixmap, render};
+use huepick_core::{
+    Pixmap,
+    render::{self, Region},
+};
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM},
+    Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
     Graphics::Gdi::{
         AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, GetDC,
         MONITOR_DEFAULTTONEAREST, MonitorFromPoint, SelectObject,
     },
-    UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, MSG, PostQuitMessage, SW_SHOW,
-        SetForegroundWindow, ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_ACTIVATE, WM_CLOSE,
-        WM_KEYDOWN, WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    UI::{
+        Input::KeyboardAndMouse::VK_ESCAPE,
+        WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, GetWindowRect, HTCAPTION, HTCLIENT,
+            MSG, PostQuitMessage, SW_SHOW, SetForegroundWindow, ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow,
+            WM_CLOSE, WM_KEYDOWN, WM_LBUTTONUP, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+            WS_EX_TOPMOST, WS_POPUP,
+        },
     },
 };
 
@@ -24,23 +33,27 @@ use super::{bitmap_info, capture, instance, register_class, to_bgra, tray, wide}
 use crate::Args;
 
 const CLASS: &str = "huepick-keys";
-const WA_INACTIVE: usize = 0;
+const VK_Q: u16 = 0x51;
+
+thread_local! {
+    /// The close button, in window pixels.
+    static CLOSE: Cell<Region> = const { Cell::new((0, 0, 0, 0)) };
+}
 
 pub fn run(args: &Args) -> Result<(), String> {
     super::dpi_aware();
     let (theme, fonts) = crate::theme_and_fonts(args);
-    let global = tray::hotkeys();
-    let rows: Vec<(&str, &str)> = global.iter().map(|(k, d)| (*k, *d)).collect();
 
     let mut p = POINT { x: 0, y: 0 };
     unsafe { GetCursorPos(&mut p) };
     let mon = unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST) };
     let r = capture::rect_of(mon).ok_or("no monitor")?;
     let u = capture::scale_of(mon);
-    let (lw, lh) = render::keys_size(&rows);
+    let (lw, lh) = render::keys_size(Some(&tray::HOTKEYS));
     let (w, h) = ((lw * u).ceil() as u32, (lh * u).ceil() as u32);
     let mut pm = Pixmap::new(w, h).ok_or("empty card")?;
-    render::keys(&mut pm, 0.0, 0.0, "Anywhere, with the tray running", &rows, &theme, &fonts, &args.options(), u);
+    let layout = render::keys(&mut pm, 0.0, 0.0, Some(&tray::HOTKEYS), "Drag to move · Esc or × closes", &theme, &fonts, &args.options(), u);
+    CLOSE.set(layout.close);
 
     let class = wide(CLASS);
     register_class(&class, Some(wndproc));
@@ -93,11 +106,21 @@ pub fn run(args: &Args) -> Result<(), String> {
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
-        WM_KEYDOWN | WM_SYSKEYDOWN | WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_CLOSE => {
+        // the whole card is a title bar, so Windows moves it; the close button is not
+        WM_NCHITTEST => {
+            let mut r: RECT = unsafe { zeroed() };
+            unsafe { GetWindowRect(hwnd, &mut r) };
+            let (x, y) = ((lp & 0xffff) as i16 as i32 - r.left, ((lp >> 16) & 0xffff) as i16 as i32 - r.top);
+            let c = CLOSE.get();
+            let on_close = x >= c.0 && y >= c.1 && x < c.0 + c.2 && y < c.1 + c.3;
+            (if on_close { HTCLIENT } else { HTCAPTION }) as LRESULT
+        }
+        WM_NCLBUTTONDBLCLK => 0,
+        WM_LBUTTONUP | WM_CLOSE => {
             unsafe { PostQuitMessage(0) };
             0
         }
-        WM_ACTIVATE if wp & 0xffff == WA_INACTIVE => {
+        WM_KEYDOWN if matches!(wp as u16, VK_ESCAPE | VK_Q) => {
             unsafe { PostQuitMessage(0) };
             0
         }

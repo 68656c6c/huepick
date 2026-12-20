@@ -33,7 +33,8 @@ huepick companion            # toggle a chip by the pointer that names the colou
 
 Keys: click or Enter picks, drag samples an area, scroll resizes, Tab changes
 the view, Alt cycles what gets copied (hex, RGB, HSL, OKLCH; remembered), Esc
-or right click cancels.
+or right click cancels, and ? shows them all. `huepick keys` shows the same
+card on its own; drag it anywhere, close it with Esc or its ×.
 
 ## Windows
 

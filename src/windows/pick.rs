@@ -69,6 +69,8 @@ struct State {
     wheel: i32,
     active: Option<usize>,
     dragging: bool,
+    /// The press closed the key card; its release picks nothing.
+    closing_keys: bool,
     picked: Option<[u8; 3]>,
 }
 
@@ -143,7 +145,7 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
         });
     }
 
-    let mut st = State { wins, theme, fonts, opt, hover_size: 1, wheel: 0, active: None, dragging: false, picked: None };
+    let mut st = State { wins, theme, fonts, opt, hover_size: 1, wheel: 0, active: None, dragging: false, closing_keys: false, picked: None };
     // no motion arrives until the pointer moves, so start where it is
     let mut p = POINT { x: 0, y: 0 };
     if unsafe { GetCursorPos(&mut p) } != 0 {
@@ -223,6 +225,14 @@ impl State {
             }
             WM_LBUTTONDOWN => {
                 let p = point(lp);
+                if self.opt.keys && render::overlay_keys_layout(self.wins[i].out.width(), self.wins[i].u).on_close(p.0, p.1) {
+                    self.opt.keys = false;
+                    self.closing_keys = true;
+                    for j in 0..self.wins.len() {
+                        self.invalidate(j);
+                    }
+                    return Some(0);
+                }
                 self.hover(i, p);
                 if let Some(sel) = &mut self.wins[i].sel {
                     sel.anchor = Some(p);
@@ -232,6 +242,9 @@ impl State {
                 Some(0)
             }
             WM_LBUTTONUP => {
+                if std::mem::take(&mut self.closing_keys) {
+                    return Some(0);
+                }
                 let p = point(lp);
                 if let Some(sel) = &mut self.wins[i].sel {
                     sel.cursor = p;

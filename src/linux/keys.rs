@@ -1,5 +1,6 @@
 //! `huepick keys`: the key reference on its own, centred on the focused
-//! output, until a key or a click.
+//! output. Dragged by any part of the card; Esc, q or its close button
+//! closes it.
 
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
@@ -19,24 +20,30 @@ use smithay_client_toolkit::{
     },
     shell::{
         WaylandSurface,
-        wlr_layer::{KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure},
+        wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure},
     },
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
 
 use huepick_core::{
     Pixmap,
-    render::{self, Options},
+    render::{self, KeyGroup, Options, Region},
     theme::{Fonts, Theme},
 };
 
 use crate::Args;
 
-const GLOBAL: &[(&str, &str)] = &[
-    ("huepick", "pick a colour"),
-    ("huepick companion", "companion on or off"),
-    ("huepick keys", "this card"),
-];
+const BTN_LEFT: u32 = 0x110;
+
+pub const GLOBAL: KeyGroup<'static> = KeyGroup {
+    title: "Commands",
+    note: "From a terminal, or a compositor keybind.",
+    rows: &[
+        ("huepick", "pick a colour, print and copy it"),
+        ("huepick companion", "companion on or off"),
+        ("huepick keys", "this card"),
+    ],
+};
 
 struct App {
     registry: RegistryState,
@@ -52,6 +59,13 @@ struct App {
     opt: Options,
     scale: i32,
     configured: bool,
+    /// Logical size of the output the card is on.
+    output: Option<(i32, i32)>,
+    /// Left and top margins once dragged; until then the compositor centres it.
+    at: Option<(i32, i32)>,
+    /// Where the pointer went down on the card, while dragging.
+    grab: Option<(f64, f64)>,
+    close: Region,
     exit: bool,
 }
 
@@ -64,7 +78,7 @@ pub fn run(args: &Args) -> Result<(), String> {
     let shm = Shm::bind(&globals, &qh).map_err(|_| "no wl_shm")?;
     let (theme, fonts) = crate::theme_and_fonts(args);
 
-    let (w, h) = render::keys_size(GLOBAL);
+    let (w, h) = render::keys_size(Some(&GLOBAL));
     let surface = compositor.create_surface(&qh);
     // no output given: the compositor puts it on the focused one, centred
     let layer = layer_shell.create_layer_surface(&qh, surface, Layer::Overlay, Some("huepick-keys"), None);
@@ -87,6 +101,10 @@ pub fn run(args: &Args) -> Result<(), String> {
         opt: args.options(),
         scale: 1,
         configured: false,
+        output: None,
+        at: None,
+        grab: None,
+        close: (0, 0, 0, 0),
         exit: false,
     };
     while !app.exit {
@@ -100,11 +118,11 @@ impl App {
         if !self.configured {
             return;
         }
-        let (lw, lh) = render::keys_size(GLOBAL);
+        let (lw, lh) = render::keys_size(Some(&GLOBAL));
         let s = self.scale;
         let (w, h) = ((lw.ceil() as i32) * s, (lh.ceil() as i32) * s);
         let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
-        render::keys(&mut pm, 0.0, 0.0, "From a terminal or a keybind", GLOBAL, &self.theme, &self.fonts, &self.opt, s as f32);
+        self.close = render::keys(&mut pm, 0.0, 0.0, Some(&GLOBAL), "Drag to move · Esc or × closes", &self.theme, &self.fonts, &self.opt, s as f32).close;
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
         for (d, src) in canvas.chunks_exact_mut(4).zip(pm.data().chunks_exact(4)) {
             d[0] = src[2];
@@ -119,6 +137,25 @@ impl App {
             self.layer.commit();
         }
     }
+
+    /// Moves the card by (dx, dy). The pointer stays where it went down on
+    /// the card, so its position relative to the grab is the step.
+    fn drag(&mut self, dx: f64, dy: f64) {
+        let Some((ow, oh)) = self.output else { return };
+        let (w, h) = render::keys_size(Some(&GLOBAL));
+        let (w, h) = (w.ceil() as i32, h.ceil() as i32);
+        let (x, y) = self.at.unwrap_or(((ow - w) / 2, (oh - h) / 2));
+        let next = ((x + dx.round() as i32).clamp(0, (ow - w).max(0)), (y + dy.round() as i32).clamp(0, (oh - h).max(0)));
+        if self.at == Some(next) {
+            return;
+        }
+        if self.at.is_none() {
+            self.layer.set_anchor(Anchor::TOP | Anchor::LEFT);
+        }
+        self.at = Some(next);
+        self.layer.set_margin(next.1, 0, 0, next.0);
+        self.layer.commit();
+    }
 }
 
 impl CompositorHandler for App {
@@ -130,7 +167,14 @@ impl CompositorHandler for App {
     }
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, output: &wl_output::WlOutput) {
+        self.output = self.outputs.info(output).and_then(|i| {
+            i.logical_size.or_else(|| {
+                let m = i.modes.iter().find(|m| m.current)?;
+                Some((m.dimensions.0 / i.scale_factor.max(1), m.dimensions.1 / i.scale_factor.max(1)))
+            })
+        });
+    }
     fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
 }
 
@@ -148,9 +192,12 @@ impl LayerShellHandler for App {
         self.exit = true;
     }
 
+    // moving the card reconfigures it; only the first needs a buffer
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface, _: LayerSurfaceConfigure, _: u32) {
-        self.configured = true;
-        self.draw();
+        if !self.configured {
+            self.configured = true;
+            self.draw();
+        }
     }
 }
 
@@ -174,8 +221,10 @@ impl SeatHandler for App {
 impl KeyboardHandler for App {
     fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {}
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {}
-    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {
-        self.exit = true;
+    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, ev: KeyEvent) {
+        if matches!(ev.keysym, Keysym::Escape | Keysym::q) {
+            self.exit = true;
+        }
     }
     fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
@@ -184,8 +233,26 @@ impl KeyboardHandler for App {
 
 impl PointerHandler for App {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
-        if events.iter().any(|e| matches!(e.kind, PointerEventKind::Press { .. })) {
-            self.exit = true;
+        for e in events {
+            match e.kind {
+                PointerEventKind::Press { button: BTN_LEFT, .. } => {
+                    let s = self.scale as f64;
+                    let (x, y) = ((e.position.0 * s) as i32, (e.position.1 * s) as i32);
+                    let c = self.close;
+                    if x >= c.0 && y >= c.1 && x < c.0 + c.2 && y < c.1 + c.3 {
+                        self.exit = true;
+                        return;
+                    }
+                    self.grab = Some(e.position);
+                }
+                PointerEventKind::Release { button: BTN_LEFT, .. } => self.grab = None,
+                PointerEventKind::Motion { .. } => {
+                    if let Some(g) = self.grab {
+                        self.drag(e.position.0 - g.0, e.position.1 - g.1);
+                    }
+                }
+                _ => {}
+            }
         }
     }
 }

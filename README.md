@@ -28,6 +28,7 @@ wlr-layer-shell and wlr-screencopy (niri, sway, Umbriel, Hyprland).
 huepick                      # pick, print the hex
 huepick --json -a            # print JSON, copy the hex
 huepick describe '#3a7bd5'   # describe without picking
+huepick companion            # toggle a chip by the pointer that names the colour under it
 ```
 
 Keys: click or Enter picks, drag samples an area, scroll resizes, Tab changes

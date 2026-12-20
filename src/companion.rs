@@ -112,7 +112,8 @@ fn stop_running() -> bool {
     let Ok(pid) = std::fs::read_to_string(pid_file()) else { return false };
     let Ok(pid) = pid.trim().parse::<i32>() else { return false };
     let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-    if comm.trim() != "huepick" {
+    // the Nix wrapper runs the binary as .huepick-wrapped
+    if !comm.trim().trim_start_matches('.').starts_with("huepick") {
         return false;
     }
     unsafe { libc::kill(pid, libc::SIGTERM) == 0 }

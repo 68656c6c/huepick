@@ -36,11 +36,16 @@ the view, Esc or right click cancels.
 
 ## Windows
 
-Each release has a zip with `huepick.exe` and `huepickw.exe`. Run
-`huepickw.exe` for a tray icon: Win+Alt+C picks and copies, Win+Alt+N toggles
-the companion, and its menu can start it with Windows. The card takes the
-accent colour and light or dark mode from Windows; `%APPDATA%\huepick\theme.conf`
-overrides them.
+Each release has one `.exe`. Double click it for a tray icon: Win+Alt+C picks
+and copies, Win+Alt+N toggles the companion, and its menu can start it with
+Windows. From a terminal it takes the commands above. The card takes the accent
+colour and light or dark mode from Windows; `%APPDATA%\huepick\theme.conf`
+overrides them. Check a download against `SHA256SUMS`, or that this repo's CI
+built it:
+
+```
+gh attestation verify huepick-<version>-x86_64-windows.exe --repo 68656c6c/huepick
+```
 
 ## Noctalia
 

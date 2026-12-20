@@ -41,11 +41,13 @@ jobs:
           target\release\huepick.exe describe '#3a7bd5'
           target\release\huepick.exe chip '#a1873a' chip.png
           target\release\huepick.exe demo demo.png
+          target\release\huepick.exe keycard keys.png
       - run: |
           mkdir bin
           copy target\release\huepick.exe bin\
           copy chip.png bin\
           copy demo.png bin\
+          copy keys.png bin\
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: huepick-x86_64-windows

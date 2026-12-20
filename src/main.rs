@@ -188,6 +188,7 @@ fn main() -> ExitCode {
         Some("companion") => platform::companion(&args),
         Some("chip") => chip_demo(&args),
         Some("keys") => platform::keys(&args),
+        Some("keycard") => keycard_demo(&args),
         #[cfg(windows)]
         Some("tray") => platform::tray(&args),
         // started from Explorer, with nothing to print to
@@ -217,4 +218,15 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// `huepick keycard <out.png>`: the key reference offline, at 2×, for CI previews.
+fn keycard_demo(args: &Args) -> Result<(), String> {
+    let out_path = args.positional.get(1).ok_or("needs an output path")?;
+    let (theme, fonts) = theme_and_fonts(args);
+    let global = [("huepick", "pick a colour"), ("huepick companion", "companion on or off")];
+    let (w, h) = render::keys_size(&global);
+    let mut out = Pixmap::new((w * 2.0).ceil() as u32, (h * 2.0).ceil() as u32).unwrap();
+    render::keys(&mut out, 0.0, 0.0, "From a terminal or a keybind", &global, &theme, &fonts, &args.options(), 2.0);
+    out.save_png(out_path).map_err(|e| e.to_string())
 }

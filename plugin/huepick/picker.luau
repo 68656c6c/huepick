@@ -107,6 +107,10 @@ function picker.runPicker(onResult)
     end
 
     local argv = "huepick --list " .. (noctalia.getConfig("name-list") or "full") .. " --severity " .. picker.severity()
+    local font = noctalia.getSetting("shell.font_family")
+    if type(font) == "string" and font ~= "" then
+      argv = argv .. " --font '" .. font:gsub("'", "'\\''") .. "'"
+    end
     noctalia.runAsync(argv, function(result)
       -- exit 1 is a cancelled pick
       if result.exitCode ~= 0 then

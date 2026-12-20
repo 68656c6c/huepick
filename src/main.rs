@@ -26,6 +26,7 @@ options:
   --vision normal|protan|deutan|tritan|achroma   start in a simulated view
   --severity <0..1> strength of the simulation (default 1)
   --theme <file>    theme file (default $XDG_CONFIG_HOME/huepick/theme.conf)
+  --font <family>   body font, by fontconfig name (default: the theme file's font)
 ";
 
 pub struct Args {
@@ -35,6 +36,7 @@ pub struct Args {
     pub vision: Vision,
     pub severity: f32,
     pub theme: Option<PathBuf>,
+    pub font: Option<String>,
     pub positional: Vec<String>,
     pub shot: Option<PathBuf>,
 }
@@ -47,6 +49,7 @@ fn parse() -> Result<Args, String> {
         vision: Vision::Normal,
         severity: 1.0,
         theme: None,
+        font: None,
         positional: Vec::new(),
         shot: None,
     };
@@ -70,6 +73,7 @@ fn parse() -> Result<Args, String> {
             }
             "--severity" => a.severity = val()?.parse().map_err(|_| "bad severity".to_string())?,
             "--theme" => a.theme = Some(val()?.into()),
+            "--font" => a.font = Some(val()?),
             "--shot" => a.shot = Some(val()?.into()),
             _ => a.positional.push(arg),
         }
@@ -150,7 +154,7 @@ fn demo(args: &Args) -> Result<(), String> {
         Some(p) => load_ppm(&std::fs::read(p).map_err(|e| e.to_string())?).ok_or("not a P6 PPM")?,
         None => test_shot(1920, 1080),
     };
-    let theme = theme::Theme::load(args.theme.clone());
+    let theme = theme::Theme::load(args.theme.clone(), args.font.clone());
     let fonts = theme::Fonts::load(theme.font_family.as_deref());
     let base = render::filter_frame(&shot, args.vision, args.severity);
     let mut out = Pixmap::new(shot.width(), shot.height()).unwrap();

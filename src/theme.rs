@@ -45,15 +45,15 @@ pub fn default_path() -> PathBuf {
 
 impl Theme {
     /// `key = value` lines; unknown keys and bad values are ignored.
-    pub fn load(path: Option<PathBuf>) -> Theme {
-        let mut t = Theme::default();
+    pub fn load(path: Option<PathBuf>, font: Option<String>) -> Theme {
+        let mut t = Theme { font_family: font.clone(), ..Theme::default() };
         let Ok(text) = fs::read_to_string(path.unwrap_or_else(default_path)) else {
             return t;
         };
         for line in text.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             let (k, v) = (k.trim(), v.trim().trim_matches('"'));
-            if k == "font" {
+            if k == "font" && font.is_none() {
                 if !v.is_empty() {
                     t.font_family = Some(v.to_string());
                 }

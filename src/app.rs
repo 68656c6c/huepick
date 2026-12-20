@@ -102,7 +102,7 @@ pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
     let shm = Shm::bind(&globals, &qh).map_err(|_| "no wl_shm")?;
     let viewporter = SimpleGlobal::<WpViewporter, 1>::bind(&globals, &qh).map_err(|_| "no wp_viewporter")?;
 
-    let theme = Theme::load(args.theme.clone());
+    let theme = Theme::load(args.theme.clone(), args.font.clone());
     let fonts = Fonts::load(theme.font_family.as_deref());
     let mut app = App {
         registry: RegistryState::new(&globals),

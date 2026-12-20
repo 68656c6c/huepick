@@ -186,3 +186,37 @@ pub fn copy(text: &str) {
         DestroyWindow(owner);
     }
 }
+
+/// The binary is a GUI program, so a double click opens no console; run from
+/// a terminal it borrows that terminal's console for its output. False when
+/// there is no parent console. Output that is redirected keeps its handle.
+pub fn attach_console() -> bool {
+    use windows_sys::Win32::{
+        Foundation::{GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE},
+        Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING},
+        System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle},
+    };
+    if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } == 0 {
+        return false;
+    }
+    for which in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        let h = unsafe { GetStdHandle(which) };
+        if h.is_null() || h == INVALID_HANDLE_VALUE {
+            let con = unsafe {
+                CreateFileW(
+                    wide("CONOUT$").as_ptr(),
+                    GENERIC_READ | GENERIC_WRITE,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    null(),
+                    OPEN_EXISTING,
+                    0,
+                    null_mut(),
+                )
+            };
+            if con != INVALID_HANDLE_VALUE {
+                unsafe { SetStdHandle(which, con) };
+            }
+        }
+    }
+    true
+}

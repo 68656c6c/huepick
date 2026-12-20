@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup update stable --no-self-update
-      - run: cargo build --release --locked --features launcher
+      - run: cargo build --release --locked
       - run: cargo test --release --locked --workspace
       # what runs without a desktop: names, the font lookup and the renderer
       - run: |
@@ -44,7 +44,6 @@ jobs:
       - run: |
           mkdir bin
           copy target\release\huepick.exe bin\
-          copy target\release\huepickw.exe bin\
           copy chip.png bin\
           copy demo.png bin\
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

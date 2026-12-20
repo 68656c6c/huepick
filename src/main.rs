@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
@@ -20,7 +22,7 @@ const USAGE: &str = "\
 huepick: pick a colour from the screen, with its name and how colour-blind eyes see it
 
 usage:
-  huepick [options]                 pick; prints the hex (or JSON with --json)
+  huepick [pick] [options]          pick; prints the hex (or JSON with --json)
   huepick describe <colour>         name and vision simulations of a hex, as JSON
   huepick name <colour>             the nearest name only
   huepick companion                 a chip by the pointer naming the colour under it;
@@ -32,7 +34,7 @@ usage:
 #[cfg(windows)]
 const USAGE_PLATFORM: &str = "\
   huepick tray                      stay in the tray: Win+Alt+C picks, Win+Alt+N
-                                    toggles the companion
+                                    toggles the companion; what a double click starts
 ";
 #[cfg(not(windows))]
 const USAGE_PLATFORM: &str = "";
@@ -151,6 +153,8 @@ fn chip_demo(args: &Args) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    let console = platform::attach_console();
     let args = match parse() {
         Ok(a) => a,
         Err(e) => {
@@ -176,8 +180,11 @@ fn main() -> ExitCode {
         Some("chip") => chip_demo(&args),
         #[cfg(windows)]
         Some("tray") => platform::tray(&args),
-        Some(o) => Err(format!("unknown command {o}")),
-        None => match platform::pick(&args) {
+        // started from Explorer, with nothing to print to
+        #[cfg(windows)]
+        None if !console => platform::tray(&args),
+        Some(o) if o != "pick" => Err(format!("unknown command {o}")),
+        _ => match platform::pick(&args) {
             Ok(Some(c)) => {
                 if args.autocopy {
                     platform::copy(&colour::hex(c));

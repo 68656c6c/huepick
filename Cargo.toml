@@ -23,6 +23,8 @@ windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Console",
   "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",
@@ -33,19 +35,6 @@ windows-sys = { version = "0.101", features = [
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
-
-[[bin]]
-name = "huepick"
-path = "src/main.rs"
-
-# Starts `huepick tray` without a console window, for the Startup folder.
-[[bin]]
-name = "huepickw"
-path = "src/huepickw.rs"
-required-features = ["launcher"]
-
-[features]
-launcher = []
 
 [profile.release]
 lto = "thin"

@@ -5,7 +5,6 @@
 use std::{
     mem::{size_of, zeroed},
     os::windows::process::CommandExt,
-    path::PathBuf,
     process::{Command, Stdio},
     ptr::{null, null_mut},
     sync::Mutex,
@@ -231,7 +230,7 @@ impl Tray {
         if self.picking {
             return;
         }
-        let child = match self.spawn(&[]) {
+        let child = match self.spawn(&["pick"]) {
             Ok(c) => c,
             Err(e) => return self.balloon("huepick", &format!("cannot start a pick: {e}"), true),
         };
@@ -313,11 +312,9 @@ impl Tray {
     }
 }
 
-/// huepickw.exe when it sits next to us, so login opens no console window.
 fn startup_command() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
-    let quiet: PathBuf = exe.with_file_name("huepickw.exe");
-    Some(if quiet.exists() { format!("\"{}\"", quiet.display()) } else { format!("\"{}\" tray", exe.display()) })
+    Some(format!("\"{}\" tray", exe.display()))
 }
 
 fn last_line(stderr: &[u8]) -> String {

@@ -10,7 +10,7 @@ use std::{
 use huepick_core::{
     Pixmap,
     colour::Vision,
-    render::{self, Frame, Options, Rect, Selection},
+    render::{self, Frame, Options, Region, Selection},
     resize,
     theme::{Fonts, Theme},
 };
@@ -49,7 +49,7 @@ struct Win {
     sel: Option<Selection>,
     dirty: bool,
     /// Regions the last frame drew over the background; None until a full frame.
-    drawn: Option<Vec<Rect>>,
+    drawn: Option<Vec<Region>>,
     had_sel: bool,
 }
 
@@ -321,7 +321,7 @@ impl State {
             Some(p) => render::render_over(&mut w.out, p, &fr, &self.theme, &self.fonts, &self.opt),
             None => render::render(&mut w.out, &fr, &self.theme, &self.fonts, &self.opt),
         };
-        let damage: Vec<Rect> = match prev {
+        let damage: Vec<Region> = match prev {
             Some(p) => p.into_iter().chain(drawn.iter().copied()).collect(),
             None => vec![(0, 0, width, height)],
         };

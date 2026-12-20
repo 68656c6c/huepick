@@ -275,10 +275,10 @@ fn swatch(pm: &mut Pixmap, x: f32, y: f32, s: f32, r: f32, c: [u8; 3], theme: &T
 }
 
 /// A region of the frame, in buffer pixels: x, y, width, height.
-pub type Rect = (i32, i32, i32, i32);
+pub type Region = (i32, i32, i32, i32);
 
 /// Bounds of a float rectangle, two pixels wider on each side for antialiasing.
-fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+fn rect(x: f32, y: f32, w: f32, h: f32) -> Region {
     let (x0, y0) = ((x - 2.0).floor() as i32, (y - 2.0).floor() as i32);
     (x0, y0, (x + w + 2.0).ceil() as i32 - x0, (y + h + 2.0).ceil() as i32 - y0)
 }
@@ -295,7 +295,7 @@ pub fn dim_frame(base: &Pixmap, theme: &Theme) -> Pixmap {
 }
 
 /// Copies `r` of `src` into `out`, clipped to the frame.
-fn restore(out: &mut Pixmap, src: &Pixmap, r: Rect) {
+fn restore(out: &mut Pixmap, src: &Pixmap, r: Region) {
     let (w, h) = (out.width() as i32, out.height() as i32);
     let (x0, y0) = (r.0.clamp(0, w), r.1.clamp(0, h));
     let (x1, y1) = ((r.0 + r.2).clamp(0, w), (r.1 + r.3).clamp(0, h));
@@ -311,7 +311,7 @@ fn restore(out: &mut Pixmap, src: &Pixmap, r: Rect) {
 
 /// Draws the whole frame. Returns the regions that differ from the plain
 /// background, for `render_over`.
-pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) -> Vec<Rect> {
+pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) -> Vec<Region> {
     let bg = if fr.sel.is_some() { fr.dimmed } else { fr.base };
     out.data_mut().copy_from_slice(bg.data());
     draw(out, fr, theme, fonts, opt)
@@ -320,7 +320,7 @@ pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &
 /// Draws a frame over the previous one, whose regions were `prev`. Both must
 /// share the view and both have a selection or neither. Returns this frame's
 /// regions; every pixel that changed lies in these or in `prev`.
-pub fn render_over(out: &mut Pixmap, prev: &[Rect], fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) -> Vec<Rect> {
+pub fn render_over(out: &mut Pixmap, prev: &[Region], fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) -> Vec<Region> {
     let bg = if fr.sel.is_some() { fr.dimmed } else { fr.base };
     for r in prev {
         restore(out, bg, *r);
@@ -328,7 +328,7 @@ pub fn render_over(out: &mut Pixmap, prev: &[Rect], fr: &Frame, theme: &Theme, f
     draw(out, fr, theme, fonts, opt)
 }
 
-fn draw(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) -> Vec<Rect> {
+fn draw(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) -> Vec<Region> {
     let mut drawn = Vec::new();
     let u = fr.u;
     let rad = opt.radius_scale;
@@ -421,7 +421,7 @@ fn capitalise(s: &str) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32, f32, f32), theme: &Theme, fonts: &Fonts, opt: &Options) -> Rect {
+fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32, f32, f32), theme: &Theme, fonts: &Fonts, opt: &Options) -> Region {
     let u = fr.u;
     let rad = opt.radius_scale;
     let (w, h) = (out.width() as f32, out.height() as f32);

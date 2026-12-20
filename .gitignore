@@ -2,3 +2,4 @@
 /result
 *.png
 !assets/*.png
+!docs/*.png

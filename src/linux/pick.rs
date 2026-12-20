@@ -54,6 +54,7 @@ struct Surf {
     pool: SlotPool,
     shot: Pixmap,
     view: Pixmap,
+    dimmed: Pixmap,
     view_mode: Vision,
     out: Pixmap,
     logical: (u32, u32),
@@ -155,11 +156,13 @@ pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
         let (w, h) = (shot.width(), shot.height());
         let pool = SlotPool::new((w * h * 4) as usize, &app.shm).map_err(|e| e.to_string())?;
         let view = render::filter_frame(&shot, app.opt.vision, app.opt.severity);
+        let dimmed = render::dim_frame(&view, &app.theme);
         app.surfs.push(Surf {
             layer,
             viewport,
             pool,
             view,
+            dimmed,
             view_mode: app.opt.vision,
             out: Pixmap::new(w, h).unwrap(),
             shot,
@@ -197,10 +200,11 @@ impl App {
         s.dirty = false;
         if s.view_mode != self.opt.vision {
             s.view = render::filter_frame(&s.shot, self.opt.vision, self.opt.severity);
+            s.dimmed = render::dim_frame(&s.view, &self.theme);
             s.view_mode = self.opt.vision;
         }
         let u = s.u();
-        let fr = Frame { base: &s.view, truth: &s.shot, sel: s.sel, u };
+        let fr = Frame { base: &s.view, dimmed: &s.dimmed, truth: &s.shot, sel: s.sel, u };
         render::render(&mut s.out, &fr, &self.theme, &self.fonts, &self.opt);
 
         let (w, h) = (s.out.width() as i32, s.out.height() as i32);

@@ -137,7 +137,8 @@ fn demo(args: &Args) -> Result<(), String> {
         anchor: Some((w * 0.30, h * 0.58)),
         hover_size: 1,
     };
-    let fr = render::Frame { base: &base, truth: &shot, sel: Some(sel), u: 1.0 };
+    let dimmed = render::dim_frame(&base, &theme);
+    let fr = render::Frame { base: &base, dimmed: &dimmed, truth: &shot, sel: Some(sel), u: 1.0 };
     render::render(&mut out, &fr, &theme, &fonts, &args.options());
     out.save_png(out_path).map_err(|e| e.to_string())
 }

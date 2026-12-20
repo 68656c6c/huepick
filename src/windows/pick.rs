@@ -10,12 +10,12 @@ use std::{
 use huepick_core::{
     Pixmap,
     colour::Vision,
-    render::{self, Frame, Options, Selection},
+    render::{self, Frame, Options, Rect, Selection},
     resize,
     theme::{Fonts, Theme},
 };
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
+    Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::{BeginPaint, DIB_RGB_COLORS, EndPaint, InvalidateRect, PAINTSTRUCT, SetDIBitsToDevice},
     UI::{
         Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE, VK_RETURN, VK_SPACE, VK_TAB},
@@ -41,12 +41,16 @@ struct Win {
     origin: (i32, i32),
     shot: Pixmap,
     view: Pixmap,
+    dimmed: Pixmap,
     view_mode: Vision,
     out: Pixmap,
     bgra: Vec<u8>,
     u: f32,
     sel: Option<Selection>,
     dirty: bool,
+    /// Regions the last frame drew over the background; None until a full frame.
+    drawn: Option<Vec<Rect>>,
+    had_sel: bool,
 }
 
 struct State {
@@ -101,16 +105,20 @@ pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
             return Err("cannot create the overlay window".into());
         }
         let (w, h) = (shot.width(), shot.height());
+        let view = render::filter_frame(&shot, opt.vision, opt.severity);
         wins.push(Win {
             hwnd,
             origin: (r.left, r.top),
-            view: render::filter_frame(&shot, opt.vision, opt.severity),
+            dimmed: render::dim_frame(&view, &theme),
+            view,
             view_mode: opt.vision,
             out: Pixmap::new(w, h).unwrap(),
             bgra: vec![0; (w * h * 4) as usize],
             u: m.scale,
             sel: None,
             dirty: true,
+            drawn: None,
+            had_sel: false,
             shot,
         });
     }
@@ -127,6 +135,9 @@ pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
             w.sel = Some(Selection { cursor: ((p.x - w.origin.0) as f32, (p.y - w.origin.1) as f32), anchor: None, hover_size: 1 });
             st.active = Some(i);
         }
+    }
+    for i in 0..st.wins.len() {
+        st.flush(i);
     }
     let hwnds: Vec<HWND> = st.wins.iter().map(|w| w.hwnd).collect();
     let focus = hwnds[st.active.unwrap_or(0)];
@@ -160,7 +171,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     // back (ReleaseCapture does); that one gets the default handling.
     let handled = STATE.with(|s| {
         let mut g = s.try_borrow_mut().ok()?;
-        g.as_mut()?.handle(hwnd, msg, wp, lp)
+        let st = g.as_mut()?;
+        let r = st.handle(hwnd, msg, wp, lp);
+        for i in 0..st.wins.len() {
+            st.flush(i);
+        }
+        r
     });
     match handled {
         Some(r) => r,
@@ -281,21 +297,55 @@ impl State {
 
     fn invalidate(&mut self, i: usize) {
         self.wins[i].dirty = true;
-        unsafe { InvalidateRect(self.wins[i].hwnd, null(), 0) };
     }
 
-    fn paint(&mut self, i: usize) {
+    /// Draws a window that changed, after each message. Only the regions the
+    /// old and new frame drew over are converted and repainted: a full
+    /// monitor per pointer move is what made the overlay lag.
+    fn flush(&mut self, i: usize) {
         let w = &mut self.wins[i];
-        if w.dirty {
-            if w.view_mode != self.opt.vision {
-                w.view = render::filter_frame(&w.shot, self.opt.vision, self.opt.severity);
-                w.view_mode = self.opt.vision;
-            }
-            let fr = Frame { base: &w.view, truth: &w.shot, sel: w.sel, u: w.u };
-            render::render(&mut w.out, &fr, &self.theme, &self.fonts, &self.opt);
-            to_bgra(w.out.data(), &mut w.bgra);
-            w.dirty = false;
+        if !w.dirty {
+            return;
         }
+        w.dirty = false;
+        if w.view_mode != self.opt.vision {
+            w.view = render::filter_frame(&w.shot, self.opt.vision, self.opt.severity);
+            w.dimmed = render::dim_frame(&w.view, &self.theme);
+            w.view_mode = self.opt.vision;
+            w.drawn = None;
+        }
+        let fr = Frame { base: &w.view, dimmed: &w.dimmed, truth: &w.shot, sel: w.sel, u: w.u };
+        let prev = w.drawn.take().filter(|_| w.had_sel == w.sel.is_some());
+        let (width, height) = (w.out.width() as i32, w.out.height() as i32);
+        let drawn = match &prev {
+            Some(p) => render::render_over(&mut w.out, p, &fr, &self.theme, &self.fonts, &self.opt),
+            None => render::render(&mut w.out, &fr, &self.theme, &self.fonts, &self.opt),
+        };
+        let damage: Vec<Rect> = match prev {
+            Some(p) => p.into_iter().chain(drawn.iter().copied()).collect(),
+            None => vec![(0, 0, width, height)],
+        };
+        for (x, y, rw, rh) in damage {
+            let (x0, y0) = (x.clamp(0, width), y.clamp(0, height));
+            let (x1, y1) = ((x + rw).clamp(0, width), (y + rh).clamp(0, height));
+            if x0 >= x1 || y0 >= y1 {
+                continue;
+            }
+            let stride = width as usize * 4;
+            for row in y0 as usize..y1 as usize {
+                let span = row * stride + x0 as usize * 4..row * stride + x1 as usize * 4;
+                to_bgra(&w.out.data()[span.clone()], &mut w.bgra[span]);
+            }
+            let r = RECT { left: x0, top: y0, right: x1, bottom: y1 };
+            unsafe { InvalidateRect(w.hwnd, &r, 0) };
+        }
+        w.drawn = Some(drawn);
+        w.had_sel = w.sel.is_some();
+    }
+
+    /// Copies what changed to the window; BeginPaint clips to those regions.
+    fn paint(&mut self, i: usize) {
+        let w = &self.wins[i];
         let (width, height) = (w.out.width(), w.out.height());
         let bmi = bitmap_info(width, height);
         unsafe {

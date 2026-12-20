@@ -223,6 +223,8 @@ pub struct Options {
 
 pub struct Frame<'a> {
     pub base: &'a Pixmap,
+    /// `base` under the dimming around a sample, from `dim_frame`.
+    pub dimmed: &'a Pixmap,
     /// The true colours, for sampling: the base may be a simulation.
     pub truth: &'a Pixmap,
     pub sel: Option<Selection>,
@@ -272,8 +274,62 @@ fn swatch(pm: &mut Pixmap, x: f32, y: f32, s: f32, r: f32, c: [u8; 3], theme: &T
     stroke_round(pm, x, y, s, s, r, u.max(1.0), theme.outline, 1.0);
 }
 
-pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) {
-    out.data_mut().copy_from_slice(fr.base.data());
+/// A region of the frame, in buffer pixels: x, y, width, height.
+pub type Rect = (i32, i32, i32, i32);
+
+/// Bounds of a float rectangle, two pixels wider on each side for antialiasing.
+fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+    let (x0, y0) = ((x - 2.0).floor() as i32, (y - 2.0).floor() as i32);
+    (x0, y0, (x + w + 2.0).ceil() as i32 - x0, (y + h + 2.0).ceil() as i32 - y0)
+}
+
+const DIM: f32 = 0.35;
+
+/// The view as it looks around a sample. It changes only with the view, so a
+/// frame copies it instead of blending the whole screen again.
+pub fn dim_frame(base: &Pixmap, theme: &Theme) -> Pixmap {
+    let mut out = base.clone();
+    let (w, h) = (out.width() as f32, out.height() as f32);
+    fill(&mut out, 0.0, 0.0, w, h, theme.background, DIM);
+    out
+}
+
+/// Copies `r` of `src` into `out`, clipped to the frame.
+fn restore(out: &mut Pixmap, src: &Pixmap, r: Rect) {
+    let (w, h) = (out.width() as i32, out.height() as i32);
+    let (x0, y0) = (r.0.clamp(0, w), r.1.clamp(0, h));
+    let (x1, y1) = ((r.0 + r.2).clamp(0, w), (r.1 + r.3).clamp(0, h));
+    if x0 >= x1 {
+        return;
+    }
+    let stride = w as usize * 4;
+    for y in y0 as usize..y1 as usize {
+        let span = y * stride + x0 as usize * 4..y * stride + x1 as usize * 4;
+        out.data_mut()[span.clone()].copy_from_slice(&src.data()[span]);
+    }
+}
+
+/// Draws the whole frame. Returns the regions that differ from the plain
+/// background, for `render_over`.
+pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) -> Vec<Rect> {
+    let bg = if fr.sel.is_some() { fr.dimmed } else { fr.base };
+    out.data_mut().copy_from_slice(bg.data());
+    draw(out, fr, theme, fonts, opt)
+}
+
+/// Draws a frame over the previous one, whose regions were `prev`. Both must
+/// share the view and both have a selection or neither. Returns this frame's
+/// regions; every pixel that changed lies in these or in `prev`.
+pub fn render_over(out: &mut Pixmap, prev: &[Rect], fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) -> Vec<Rect> {
+    let bg = if fr.sel.is_some() { fr.dimmed } else { fr.base };
+    for r in prev {
+        restore(out, bg, *r);
+    }
+    draw(out, fr, theme, fonts, opt)
+}
+
+fn draw(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) -> Vec<Rect> {
+    let mut drawn = Vec::new();
     let u = fr.u;
     let rad = opt.radius_scale;
     let (w, h) = (out.width() as f32, out.height() as f32);
@@ -285,22 +341,22 @@ pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &
         let msg = format!("Viewing as {}", vision_name(opt.vision));
         let tw = t.width(&msg);
         let (px, py) = (16.0 * u, 16.0 * u);
+        drawn.push(rect(px, py, tw + 32.0 * u, 36.0 * u));
         fill_round(out, px, py, tw + 32.0 * u, 36.0 * u, 18.0 * u * rad, theme.surface, 0.96);
         stroke_round(out, px, py, tw + 32.0 * u, 36.0 * u, 18.0 * u * rad, u.max(1.0), theme.outline, 1.0);
         t.draw(out, &msg, px + 16.0 * u, py + 18.0 * u - t.ascent() * 0.62, theme.primary, 1.0);
     }
 
-    let Some(sel) = fr.sel else { return };
+    let Some(sel) = fr.sel else { return drawn };
     let s = sample(fr.truth, &sel);
     let (rx, ry, rw, rh) = (s.rect.0 as f32, s.rect.1 as f32, s.rect.2 as f32, s.rect.3 as f32);
 
-    let dim = 0.35;
-    fill(out, 0.0, 0.0, w, ry, theme.background, dim);
-    fill(out, 0.0, ry + rh, w, h - ry - rh, theme.background, dim);
-    fill(out, 0.0, ry, rx, rh, theme.background, dim);
-    fill(out, rx + rw, ry, w - rx - rw, rh, theme.background, dim);
+    // the sample itself stays undimmed
+    restore(out, fr.base, (s.rect.0 as i32, s.rect.1 as i32, s.rect.2 as i32, s.rect.3 as i32));
 
     let (cx, cy) = sel.cursor;
+    drawn.push(rect(0.0, cy, w, 1.0));
+    drawn.push(rect(cx, 0.0, 1.0, h));
     line(out, 0.0, cy + 0.5, rx - 4.0 * u, cy + 0.5, 1.0, theme.primary, 0.3);
     line(out, rx + rw + 4.0 * u, cy + 0.5, w, cy + 0.5, 1.0, theme.primary, 0.3);
     line(out, cx + 0.5, 0.0, cx + 0.5, ry - 4.0 * u, 1.0, theme.primary, 0.3);
@@ -331,9 +387,12 @@ pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &
     };
     let tf = Text { font: &fonts.label, px: 11.0 * u, tracking: 1.3 * u };
     let fy = if by > 20.0 * u { by - 16.0 * u } else { by + bh + 6.0 * u };
-    tf.draw(out, &fig, bx, fy, theme.primary, 0.9);
+    let fw = tf.draw(out, &fig, bx, fy, theme.primary, 0.9);
+    drawn.push(rect(bx - t2, by - t2, bw + 2.0 * t2, bh + 2.0 * t2));
+    drawn.push(rect(bx, fy, fw, 20.0 * u));
 
-    card(out, fr, &s, &sel, (bx, by, bw, bh), theme, fonts, opt);
+    drawn.push(card(out, fr, &s, &sel, (bx, by, bw, bh), theme, fonts, opt));
+    drawn
 }
 
 fn vision_name(v: Vision) -> &'static str {
@@ -362,7 +421,7 @@ fn capitalise(s: &str) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32, f32, f32), theme: &Theme, fonts: &Fonts, opt: &Options) {
+fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32, f32, f32), theme: &Theme, fonts: &Fonts, opt: &Options) -> Rect {
     let u = fr.u;
     let rad = opt.radius_scale;
     let (w, h) = (out.width() as f32, out.height() as f32);
@@ -518,6 +577,7 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     let ft = body(12.0);
     let foot = ft.fit(foot, inner);
     ft.draw(out, &foot, ix, cy + 10.0 * u, theme.on_surface_variant, 0.85);
+    rect(x - 12.0 * u, y - 8.0 * u, cw + 24.0 * u, ch + 24.0 * u)
 }
 
 /// Logical size of the companion chip.

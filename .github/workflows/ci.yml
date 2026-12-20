@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      # cargo test runs in the build
+      # cargo test runs in the build, the picker on a headless sway included
       - run: nix build -L .#huepick -o result
       - run: nix build -L .#checks.x86_64-linux.preview -o preview
       - run: nix shell nixpkgs#luau -c sh -c 'for f in plugin/huepick/*.luau; do luau-compile --null "$f" > /dev/null || exit 1; done'

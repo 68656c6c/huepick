@@ -24,6 +24,14 @@
             pkgs.makeWrapper
           ];
           buildInputs = [ pkgs.libxkbcommon ];
+          # tests/headless.rs runs the picker on a sway that draws to memory;
+          # the wrapped sway starts a session bus, which a build has none of
+          nativeCheckInputs = [
+            pkgs.sway-unwrapped
+            pkgs.swaybg
+            pkgs.grim
+          ];
+          preCheck = "export HUEPICK_HEADLESS=1";
           postInstall = ''
             wrapProgram $out/bin/huepick --prefix PATH : ${
               pkgs.lib.makeBinPath [

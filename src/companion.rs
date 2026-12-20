@@ -100,6 +100,7 @@ struct App {
     raw_buf: Option<(wl_buffer::WlBuffer, (i32, i32, i32, wl_shm::Format))>,
     last_read: Instant,
     exit: bool,
+    warned: bool,
 }
 
 fn pid_file() -> PathBuf {
@@ -124,11 +125,16 @@ fn stop_running() -> bool {
 pub fn toggle(args: &Args) -> Result<(), String> {
     if stop_running() {
         let _ = std::fs::remove_file(pid_file());
+        eprintln!("huepick: companion stopped");
         return Ok(());
     }
     std::fs::write(pid_file(), std::process::id().to_string()).map_err(|e| e.to_string())?;
     let res = run(args);
     let _ = std::fs::remove_file(pid_file());
+    if let Err(e) = &res {
+        // started from a keybind, stderr goes nowhere the user sees
+        let _ = std::process::Command::new("notify-send").args(["huepick", e]).status();
+    }
     res
 }
 
@@ -168,6 +174,7 @@ fn run(args: &Args) -> Result<(), String> {
         raw_buf: None,
         last_read: Instant::now(),
         exit: false,
+        warned: false,
     };
     queue.roundtrip(&mut app).map_err(|e| e.to_string())?;
     queue.roundtrip(&mut app).map_err(|e| e.to_string())?;
@@ -213,6 +220,7 @@ fn run(args: &Args) -> Result<(), String> {
     if app.outs.is_empty() {
         return Err("no outputs".into());
     }
+    eprintln!("huepick: companion on {} output(s); run it again to stop", app.outs.len());
 
     while !app.exit {
         queue.flush().map_err(|e| e.to_string())?;
@@ -366,12 +374,19 @@ impl Dispatch<ZwlrScreencopyFrameV1, usize> for App {
                 None => {
                     frame.destroy();
                     app.in_flight = None;
+                    if !app.warned {
+                        eprintln!("huepick: no usable buffer format for the pixel copy");
+                        app.warned = true;
+                    }
                 }
             },
             Event::Ready { .. } => {
                 frame.destroy();
                 let asked = app.in_flight.take();
                 if let Some(c) = app.read_pixel() {
+                    if app.colour.is_none() {
+                        eprintln!("huepick: first colour {}", crate::colour::hex(c));
+                    }
                     app.colour = Some(c);
                 }
                 app.moved(qh);
@@ -380,6 +395,10 @@ impl Dispatch<ZwlrScreencopyFrameV1, usize> for App {
                 }
             }
             Event::Failed => {
+                if !app.warned {
+                    eprintln!("huepick: the compositor refused to copy the pixel under the pointer");
+                    app.warned = true;
+                }
                 frame.destroy();
                 app.in_flight = None;
             }
@@ -400,6 +419,9 @@ impl Dispatch<ExtImageCopyCaptureCursorSessionV1, usize> for App {
         use ext_image_copy_capture_cursor_session_v1::Event;
         match ev {
             Event::Position { x, y } => {
+                if app.pos.is_none() {
+                    eprintln!("huepick: pointer on output {i} at {x},{y}");
+                }
                 app.pos = Some((*i, x, y));
                 app.capture(qh);
                 app.moved(qh);

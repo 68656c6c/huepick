@@ -59,6 +59,8 @@
                   --theme ${./examples/theme.conf} --font "Atkinson Hyperlegible Next"
               done
               ${huepick}/bin/huepick describe '#3a7bd5' > $out/describe.json
+              ${huepick}/bin/huepick chip '#a1873a' $out/chip.png \
+                --theme ${./examples/theme.conf} --font "Atkinson Hyperlegible Next"
             '';
       });
 

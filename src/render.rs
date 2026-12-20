@@ -519,3 +519,31 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     let foot = ft.fit(foot, inner);
     ft.draw(out, &foot, ix, cy + 10.0 * u, theme.on_surface_variant, 0.85);
 }
+
+/// Logical size of the companion chip.
+pub const CHIP: (f32, f32) = (248.0, 46.0);
+
+/// The companion's chip: swatch, name, plain description and hex, on a
+/// transparent pixmap of `CHIP` times `u`.
+pub fn chip(out: &mut Pixmap, c: [u8; 3], theme: &Theme, fonts: &Fonts, opt: &Options, u: f32) {
+    out.fill(Color::TRANSPARENT);
+    let (w, h) = (CHIP.0 * u, CHIP.1 * u);
+    let m = 2.0 * u;
+    let r = 12.0 * u * opt.radius_scale;
+    fill_round(out, 0.0, m, w, h - 2.0 * m, r + m, [0, 0, 0], 0.12);
+    fill_round(out, m, m, w - 2.0 * m, h - 2.0 * m, r, theme.surface, 0.97);
+    stroke_round(out, m, m, w - 2.0 * m, h - 2.0 * m, r, u.max(1.0), theme.outline, 1.0);
+
+    let s = h - 2.0 * m - 16.0 * u;
+    let (sx, sy) = (m + 8.0 * u, m + 8.0 * u);
+    swatch(out, sx, sy, s, 8.0 * u * opt.radius_scale, c, theme, u);
+
+    let tx = sx + s + 10.0 * u;
+    let max = w - m - 10.0 * u - tx;
+    let named = colour::nearest(c, opt.list);
+    let title = Text { font: &fonts.bold, px: 14.0 * u, tracking: 0.0 };
+    title.draw(out, &title.fit(named.name, max), tx, sy - 1.0 * u, theme.on_surface, 1.0);
+    let sub = Text { font: &fonts.body, px: 12.0 * u, tracking: 0.0 };
+    let line = format!("{} · {}", colour::plain_description(c), colour::hex(c).to_uppercase());
+    sub.draw(out, &sub.fit(&line, max), tx, sy + 17.0 * u, theme.on_surface_variant, 1.0);
+}

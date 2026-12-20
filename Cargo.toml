@@ -9,6 +9,9 @@ description = "Screen colour picker with colour names and colour-blind simulatio
 smithay-client-toolkit = "0.21.1"
 tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd", "png-format"] }
 ab_glyph = "0.2.33"
+libc = "0.2"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 [profile.release]
 lto = "thin"

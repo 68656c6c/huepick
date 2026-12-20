@@ -185,8 +185,11 @@ name = "huepick"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
+ "libc",
  "smithay-client-toolkit",
  "tiny-skia",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

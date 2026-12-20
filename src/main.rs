@@ -1,5 +1,6 @@
 mod app;
 mod colour;
+mod companion;
 mod oklab;
 mod render;
 mod theme;
@@ -16,6 +17,8 @@ usage:
   huepick [options]                 pick; prints the hex (or JSON with --json)
   huepick describe <colour>         name and vision simulations of a hex, as JSON
   huepick name <colour>             the nearest name only
+  huepick companion                 a chip by the pointer naming the colour under it;
+                                    run again to stop it
   huepick demo <out.png> [--shot <in.ppm>]
                                     render the overlay offline, for previews and CI
 
@@ -196,6 +199,8 @@ fn main() -> ExitCode {
         Some("describe") => colour_arg().map(|c| println!("{}", colour::describe_json(c, args.list, args.severity))).map_err(Into::into),
         Some("name") => colour_arg().map(|c| println!("{}", colour::nearest(c, args.list).name)).map_err(Into::into),
         Some("demo") => demo(&args),
+        Some("companion") => companion::toggle(&args),
+        Some("chip") => chip_demo(&args),
         Some(o) => Err(format!("unknown command {o}")),
         None => match app::run(&args) {
             Ok(Some(c)) => {
@@ -220,4 +225,16 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// `huepick chip <colour> <out.png>`: the companion chip offline, at 2×, for CI previews.
+fn chip_demo(args: &Args) -> Result<(), String> {
+    let c = args.positional.get(1).and_then(|c| colour::parse_hex(c)).ok_or("needs a colour like #3a7bd5")?;
+    let out_path = args.positional.get(2).ok_or("needs an output path")?;
+    let theme = theme::Theme::load(args.theme.clone(), args.font.clone());
+    let fonts = theme::Fonts::load(theme.font_family.as_deref());
+    let opt = render::Options { list: args.list, severity: args.severity, vision: args.vision, radius_scale: args.radius_scale };
+    let mut out = Pixmap::new((render::CHIP.0 * 2.0) as u32, (render::CHIP.1 * 2.0) as u32).unwrap();
+    render::chip(&mut out, c, &theme, &fonts, &opt, 2.0);
+    out.save_png(out_path).map_err(|e| e.to_string())
 }

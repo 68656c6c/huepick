@@ -5,6 +5,8 @@ use ab_glyph::{FontArc, FontVec, VariableFont};
 use crate::colour::parse_hex;
 
 static DEPARTURE: &[u8] = include_bytes!("../assets/DepartureMono-Regular.otf");
+/// The default body font: drawn for low vision, with letters that are hard to mistake.
+static ATKINSON: &[u8] = include_bytes!("../assets/AtkinsonHyperlegibleNext.ttf");
 
 /// Colours by noctalia's Material roles, as its template writes them. The
 /// defaults stand in until the template has run once.
@@ -107,24 +109,29 @@ pub struct Fonts {
     pub bold: FontArc,
 }
 
-/// Finds the file of a font family (`None`: the platform's default sans), at
-/// regular or bold weight.
-pub type FindFont = fn(family: Option<&str>, bold: bool) -> Option<PathBuf>;
+/// Finds the file of a font family at regular or bold weight.
+pub type FindFont = fn(family: &str, bold: bool) -> Option<PathBuf>;
 
 /// A font file at a weight: variable fonts get their wght axis set.
 fn load(path: &PathBuf, weight: f32) -> Option<FontArc> {
-    let mut f = FontVec::try_from_vec(fs::read(path).ok()?).ok()?;
+    at_weight(fs::read(path).ok()?, weight)
+}
+
+fn at_weight(data: Vec<u8>, weight: f32) -> Option<FontArc> {
+    let mut f = FontVec::try_from_vec(data).ok()?;
     f.set_variation(b"wght", weight);
     Some(FontArc::new(f))
 }
 
 impl Fonts {
+    /// `family` from --font or the theme file; without one, or when it is not
+    /// found, the embedded Atkinson Hyperlegible Next.
     pub fn load(family: Option<&str>, find: FindFont) -> Fonts {
         let label = FontArc::try_from_slice(DEPARTURE).expect("embedded font");
-        let body = find(family, false).and_then(|p| load(&p, 400.0));
-        let bold = find(family, true).and_then(|p| load(&p, 650.0));
-        let body = body.unwrap_or_else(|| label.clone());
-        let bold = bold.unwrap_or_else(|| body.clone());
+        let found = |bold: bool, weight: f32| family.and_then(|f| find(f, bold)).and_then(|p| load(&p, weight));
+        let embedded = |weight: f32| at_weight(ATKINSON.to_vec(), weight).expect("embedded font");
+        let body = found(false, 400.0).unwrap_or_else(|| embedded(400.0));
+        let bold = found(true, 650.0).unwrap_or_else(|| embedded(650.0));
         Fonts { label, body, bold }
     }
 }

@@ -9,8 +9,7 @@ pub use keys::run as keys;
 pub use keys::GLOBAL as KEYS;
 pub use pick::run as pick;
 
-pub fn find_font(family: Option<&str>, bold: bool) -> Option<PathBuf> {
-    let family = family.unwrap_or("sans-serif");
+pub fn find_font(family: &str, bold: bool) -> Option<PathBuf> {
     let pattern = if bold { format!("{family}:weight=200") } else { family.to_string() };
     let out = Command::new("fc-match").args(["-f", "%{file}", &pattern]).output().ok()?;
     let path = String::from_utf8(out.stdout).ok()?;

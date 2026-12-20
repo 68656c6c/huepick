@@ -7,7 +7,9 @@ looks to each type of colour blindness.
 
 Click for a pixel or drag for an area. The card gives the nearest of ~32,000
 colour names, HEX/RGB/HSL/OKLCH, and the colour as protan, deutan, tritan and
-greyscale eyes see it. Tab shows the whole screen through each of those.
+greyscale eyes see it. Tab shows the whole screen through each of those. Text
+is set in Atkinson Hyperlegible Next, which ships inside huepick; `--font` or a
+`font =` line in the theme file picks another.
 
 ## Install
 

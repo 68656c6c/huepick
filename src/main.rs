@@ -49,7 +49,7 @@ options:
   --vision normal|protan|deutan|tritan|achroma   start in a simulated view
   --severity <0..1> strength of the simulation (default 1)
   --theme <file>    theme file (default: huepick/theme.conf in the config folder)
-  --font <family>   body font (default: the theme file's font)
+  --font <family>   body font (default: the theme file's, else Atkinson Hyperlegible Next)
   --radius-scale <n>  corner roundness, as noctalia's shell.corner_radius_scale (default 1)
 ";
 

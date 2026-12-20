@@ -116,8 +116,7 @@ const FONTS_KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts";
 /// Looks the family up in the registry's font list: per-user installs give a
 /// full path, system ones a file in %WINDIR%\Fonts. A variable font has one
 /// entry for every weight, which `Fonts::load` then sets.
-pub fn find_font(family: Option<&str>, bold: bool) -> Option<PathBuf> {
-    let family = family.unwrap_or("Segoe UI");
+pub fn find_font(family: &str, bold: bool) -> Option<PathBuf> {
     let styles: &[&str] = if bold { &[" Semibold", " Bold", "", " Regular"] } else { &["", " Regular"] };
     let dir = PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into())).join("Fonts");
     for style in styles {

@@ -164,6 +164,17 @@ impl Text<'_> {
         self.font.as_scaled(PxScale::from(self.px)).ascent()
     }
 
+    /// Height of a capital letter, for centring text on things beside it.
+    pub fn cap_height(&self) -> f32 {
+        let g = self.font.glyph_id('H').with_scale(PxScale::from(self.px));
+        self.font.outline_glyph(g).map_or(self.px * 0.7, |o| o.px_bounds().height())
+    }
+
+    /// Draws with the middle of its capitals at `mid`; returns the advance.
+    pub fn draw_mid(&self, pm: &mut Pixmap, s: &str, x: f32, mid: f32, c: [u8; 3], a: f32) -> f32 {
+        self.draw(pm, s, x, mid - self.ascent() + self.cap_height() / 2.0, c, a)
+    }
+
     /// Draws with the top of the line at y; returns the advance.
     pub fn draw(&self, pm: &mut Pixmap, s: &str, x: f32, y: f32, c: [u8; 3], a: f32) -> f32 {
         let f = self.font.as_scaled(PxScale::from(self.px));
@@ -350,7 +361,7 @@ fn draw(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Option
         drawn.push(rect(px, py, tw + 32.0 * u, 36.0 * u));
         fill_round(out, px, py, tw + 32.0 * u, 36.0 * u, 18.0 * u * rad, theme.surface, 0.96);
         stroke_round(out, px, py, tw + 32.0 * u, 36.0 * u, 18.0 * u * rad, u.max(1.0), theme.outline, 1.0);
-        t.draw(out, &msg, px + 16.0 * u, py + 18.0 * u - t.ascent() * 0.62, theme.primary, 1.0);
+        t.draw_mid(out, &msg, px + 16.0 * u, py + 18.0 * u, theme.primary, 1.0);
     }
 
     let Some(sel) = fr.sel else {
@@ -500,7 +511,7 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     sub.draw(out, &desc, tx, cy + 30.0 * u, theme.on_surface_variant, 1.0);
     let chx = x + cw - pad - chip_w;
     fill_round(out, chx, cy + 2.0 * u, chip_w, 26.0 * u, r_small, theme.primary, 1.0);
-    chip.draw(out, &hex, chx + 10.0 * u, cy + 15.0 * u - chip.ascent() * 0.62, theme.on_primary, 1.0);
+    chip.draw_mid(out, &hex, chx + 10.0 * u, cy + 15.0 * u, theme.on_primary, 1.0);
     cy += head_h + gap;
 
     // values card: loupe and the colour in each notation
@@ -544,10 +555,10 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
             // a tint and a word, so the choice does not rest on colour alone
             fill_round(out, vx - 6.0 * u, ry - 3.0 * u, ix + inner - vx, 22.0 * u, r_small, theme.primary, 0.16);
             let tag = "COPY";
-            kt.draw(out, tag, ix + inner - 14.0 * u - kt.width(tag), ry + 1.0 * u, theme.primary, 1.0);
+            kt.draw_mid(out, tag, ix + inner - 14.0 * u - kt.width(tag), ry + 8.0 * u, theme.primary, 1.0);
         }
-        kt.draw(out, k, vx, ry + 1.0 * u, theme.on_surface_variant, 1.0);
-        vt.draw(out, &v, vx + 60.0 * u, ry, theme.on_surface, 1.0);
+        kt.draw_mid(out, k, vx, ry + 8.0 * u, theme.on_surface_variant, 1.0);
+        vt.draw_mid(out, &v, vx + 60.0 * u, ry + 8.0 * u, theme.on_surface, 1.0);
         ry += 24.0 * u;
     }
     cy += values_h + gap;
@@ -567,10 +578,10 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
         }
         swatch(out, ix + 12.0 * u, ry, 20.0 * u, 5.0 * u * rad, sim, theme, u);
         let lt = if active { bold(14.0) } else { body(14.0) };
-        lt.draw(out, vision_label(v), ix + 42.0 * u, ry + 1.0 * u, if active { theme.primary } else { theme.on_surface_variant }, 1.0);
+        lt.draw_mid(out, vision_label(v), ix + 42.0 * u, ry + 10.0 * u, if active { theme.primary } else { theme.on_surface_variant }, 1.0);
         let t = body(14.0);
         let txt = t.fit(&format!("{} · {}", sn.name, colour::plain_description(sim)), inner - 144.0 * u);
-        t.draw(out, &txt, ix + 132.0 * u, ry + 1.0 * u, theme.on_surface, 1.0);
+        t.draw_mid(out, &txt, ix + 132.0 * u, ry + 10.0 * u, theme.on_surface, 1.0);
         ry += row;
     }
     cy += vision_h;
@@ -584,10 +595,10 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
         for (c, share) in &s.dominant {
             let dn = colour::nearest(*c, opt.list);
             swatch(out, ix + 12.0 * u, ry, 20.0 * u, 5.0 * u * rad, *c, theme, u);
-            body(14.0).draw(out, &format!("{:.0}%", share * 100.0), ix + 42.0 * u, ry + 1.0 * u, theme.on_surface_variant, 1.0);
+            body(14.0).draw_mid(out, &format!("{:.0}%", share * 100.0), ix + 42.0 * u, ry + 10.0 * u, theme.on_surface_variant, 1.0);
             let t = body(14.0);
             let txt = t.fit(&format!("{} · {}", dn.name, colour::hex(*c).to_uppercase()), inner - 144.0 * u);
-            t.draw(out, &txt, ix + 132.0 * u, ry + 1.0 * u, theme.on_surface, 1.0);
+            t.draw_mid(out, &txt, ix + 132.0 * u, ry + 10.0 * u, theme.on_surface, 1.0);
             ry += row;
         }
     }
@@ -617,10 +628,11 @@ pub fn chip(out: &mut Pixmap, c: [u8; 3], theme: &Theme, fonts: &Fonts, opt: &Op
     let max = w - m - 10.0 * u - tx;
     let named = colour::nearest(c, opt.list);
     let title = Text { font: &fonts.bold, px: 14.0 * u, tracking: 0.0 };
-    title.draw(out, &title.fit(named.name, max), tx, sy - 1.0 * u, theme.on_surface, 1.0);
+    // two lines centred as a pair on the swatch
+    title.draw_mid(out, &title.fit(named.name, max), tx, sy + s / 2.0 - 7.5 * u, theme.on_surface, 1.0);
     let sub = Text { font: &fonts.body, px: 12.0 * u, tracking: 0.0 };
     let line = format!("{} · {}", colour::plain_description(c), colour::hex(c).to_uppercase());
-    sub.draw(out, &sub.fit(&line, max), tx, sy + 17.0 * u, theme.on_surface_variant, 1.0);
+    sub.draw_mid(out, &sub.fit(&line, max), tx, sy + s / 2.0 + 8.0 * u, theme.on_surface_variant, 1.0);
 }
 
 /// The bracket corners from 68656c6c.com around (x, y, w, h): arms of `k`,
@@ -767,14 +779,14 @@ pub fn keys(out: &mut Pixmap, x: f32, y: f32, extra: Option<KeyGroup>, hover: bo
                     let w = chip_w(s);
                     fill_round(out, kx, cy, w, chip_h, 6.0 * u * rad, theme.primary, 0.16);
                     stroke_round(out, kx, cy, w, chip_h, 6.0 * u * rad, u.max(1.0), theme.outline, 1.0);
-                    key.draw(out, s, kx + 9.0 * u, cy + (chip_h - key.ascent()) / 2.0 - 1.0 * u, theme.on_surface, 1.0);
+                    key.draw_mid(out, s, kx + 9.0 * u, cy + chip_h / 2.0, theme.on_surface, 1.0);
                 } else {
-                    joint.draw(out, s, kx, cy + (chip_h - joint.ascent()) / 2.0 - 1.0 * u, theme.on_surface_variant, 1.0);
+                    joint.draw_mid(out, s, kx, cy + chip_h / 2.0, theme.on_surface_variant, 1.0);
                 }
                 kx += width(p) + sep;
             }
             let room = right - total - ix - 12.0 * u;
-            desc.draw(out, &desc.fit(what, room), ix, cy + (chip_h - desc.ascent()) / 2.0 - 1.0 * u, theme.on_surface, 1.0);
+            desc.draw_mid(out, &desc.fit(what, room), ix, cy + chip_h / 2.0, theme.on_surface, 1.0);
             cy += KEYS_ROW * u;
         }
     }

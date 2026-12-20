@@ -1,7 +1,7 @@
 # huepick
 
-A Wayland colour picker that names the colour and shows how it looks to each
-type of colour blindness.
+A colour picker for Wayland and Windows that names the colour and shows how it
+looks to each type of colour blindness.
 
 ![huepick sampling an area](docs/example.png)
 
@@ -33,6 +33,14 @@ huepick companion            # toggle a chip by the pointer that names the colou
 
 Keys: click or Enter picks, drag samples an area, scroll resizes, Tab changes
 the view, Esc or right click cancels.
+
+## Windows
+
+Each release has a zip with `huepick.exe` and `huepickw.exe`. Run
+`huepickw.exe` for a tray icon: Win+Alt+C picks and copies, Win+Alt+N toggles
+the companion, and its menu can start it with Windows. The card takes the
+accent colour and light or dark mode from Windows; `%APPDATA%\huepick\theme.conf`
+overrides them.
 
 ## Noctalia
 

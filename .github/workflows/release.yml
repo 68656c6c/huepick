@@ -1,0 +1,20 @@
+name: release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup update stable --no-self-update
+      - run: cargo build --release --locked --features launcher
+      - run: Compress-Archive -Path target\release\huepick.exe, target\release\huepickw.exe, LICENSE -DestinationPath huepick-${{ github.event.release.tag_name }}-x86_64-windows.zip
+      - run: gh release upload "${{ github.event.release.tag_name }}" huepick-${{ github.event.release.tag_name }}-x86_64-windows.zip --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

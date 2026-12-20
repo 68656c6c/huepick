@@ -413,7 +413,15 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     title.draw(out, &nm, tx, cy + 4.0 * u, theme.on_surface, 1.0);
     let sub = body(14.0);
     let desc = sub.fit(
-        &format!("{} · ΔE {:.1} to {}", capitalise(&colour::plain_description(s.colour)), named.delta_e, colour::hex(named.rgb).to_uppercase()),
+        &format!(
+            "{} · ΔE {:.1} · {}",
+            capitalise(&colour::plain_description(s.colour)),
+            named.delta_e,
+            match (s.rect.2, s.rect.3) {
+                (1, 1) => "1 px".to_string(),
+                (w, h) => format!("{w}×{h} px average"),
+            }
+        ),
         inner - head_h - 12.0 * u,
     );
     sub.draw(out, &desc, tx, cy + 30.0 * u, theme.on_surface_variant, 1.0);

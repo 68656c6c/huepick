@@ -78,6 +78,7 @@ struct App {
     fonts: Fonts,
     opt: Options,
     hover_size: u32,
+    scroll_acc: f64,
     exit: bool,
     picked: Option<[u8; 3]>,
 }
@@ -117,6 +118,7 @@ pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
         fonts,
         opt: Options { list: args.list, severity: args.severity, vision: args.vision, radius_scale: args.radius_scale },
         hover_size: 1,
+        scroll_acc: 0.0,
         exit: false,
         picked: None,
     };
@@ -363,10 +365,20 @@ impl PointerHandler for App {
                     }
                 }
                 PointerEventKind::Axis { vertical, .. } => {
-                    let steps = if vertical.discrete != 0 { vertical.discrete } else { vertical.absolute.signum() as i32 };
+                    // A touchpad sends many small absolute deltas; collect them so one
+                    // flick moves the size a few notches instead of dozens.
+                    let steps = if vertical.discrete != 0 {
+                        vertical.discrete
+                    } else {
+                        self.scroll_acc += vertical.absolute;
+                        let n = (self.scroll_acc / SCROLL_NOTCH).trunc();
+                        self.scroll_acc -= n * SCROLL_NOTCH;
+                        n as i32
+                    };
                     if steps != 0 {
-                        let next = self.hover_size as i32 - 2 * steps.signum();
-                        self.hover_size = next.clamp(1, 41) as u32;
+                        for _ in 0..steps.unsigned_abs() {
+                            self.hover_size = resize(self.hover_size, steps < 0);
+                        }
                         if let Some(sel) = &mut self.surfs[i].sel {
                             sel.hover_size = self.hover_size;
                         }
@@ -409,3 +421,35 @@ impl ProvidesRegistryState for App {
 }
 
 smithay_client_toolkit::delegate_dispatch2!(App);
+
+const MAX_HOVER: u32 = 255;
+const SCROLL_NOTCH: f64 = 10.0;
+
+/// Next sample size, odd so the square stays centred on the pointer. Steps grow
+/// with the size, so a few notches go from one pixel to a large patch.
+fn resize(size: u32, grow: bool) -> u32 {
+    let step = (size / 4).max(1) * 2;
+    let next = if grow { size + step } else { size.saturating_sub(step).max(1) };
+    (next | 1).min(MAX_HOVER)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resize;
+
+    #[test]
+    fn resize_stays_odd_and_round_trips_to_one() {
+        let mut s = 1;
+        let mut ups = 0;
+        while s < super::MAX_HOVER {
+            s = resize(s, true);
+            assert_eq!(s % 2, 1);
+            ups += 1;
+        }
+        assert!(ups < 20, "{ups} notches to the maximum");
+        for _ in 0..40 {
+            s = resize(s, false);
+        }
+        assert_eq!(s, 1);
+    }
+}

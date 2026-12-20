@@ -1,7 +1,7 @@
 {
   "color_copied": "Color {color} copied.",
   "color_picked": "Color {color} picked.",
-  "color_picker": "Color Picker",
+  "color_picker": "Colour picker",
   "could_not_parse": "could not parse hyprpicker output.",
   "glyph": "Glyph",
   "hex": "HEX",
@@ -66,13 +66,47 @@
       "label": "Picker Tool",
       "options": {
         "grim_slurp": "Grim + Slurp",
-        "hyprpicker": "Hyprpicker"
+        "hyprpicker": "Hyprpicker",
+        "huepick": "Huepick"
       }
     },
     "swatch_radius": {
       "description": "Corner radius of the history swatches and current-color preview.",
       "label": "Swatches Corner Roundness"
+    },
+    "name-list": {
+      "label": "Colour names",
+      "description": "Which name list to match against: about 32,000 names, or a curated 5,000.",
+      "options": {
+        "full": "All names",
+        "bestof": "Best of"
+      }
+    },
+    "my-vision": {
+      "label": "My colour vision",
+      "description": "Highlights how your type of colour vision sees the colour.",
+      "options": {
+        "none": "Not set",
+        "protan": "Protan (red-weak)",
+        "deutan": "Deutan (green-weak)",
+        "tritan": "Tritan (blue-weak)",
+        "achroma": "No colour (achromatopsia)"
+      }
+    },
+    "vision-severity": {
+      "label": "Simulation strength",
+      "description": "How strong the colour-blind simulation is, in percent."
     }
   },
-  "tool_missing": "{tool} not installed. You can change the picker tool in the plugin settings."
+  "tool_missing": "{tool} not installed. You can change the picker tool in the plugin settings.",
+  "color_picked_named": "{color}: {name}",
+  "looks_like": "How it looks",
+  "nearest_to": "nearest named colour {hex}, ΔE {de}",
+  "vision": {
+    "protan": "Protan, red-weak",
+    "deutan": "Deutan, green-weak",
+    "tritan": "Tritan, blue-weak",
+    "achroma": "No colour"
+  },
+  "yours": "yours"
 }

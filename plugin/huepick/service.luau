@@ -86,6 +86,20 @@ local function saveSelectedToDisk()
   end
 end
 
+local function notifyPicked(hex, copyText)
+  if not noctalia.commandExists("huepick") then
+    customNotify(tr_color_picker, tr("color_picked", { color = copyText }))
+    return
+  end
+  picker.describe(hex, function(info)
+    if info == nil then
+      customNotify(tr_color_picker, tr("color_picked", { color = copyText }))
+    else
+      customNotify(tr_color_picker, tr("color_picked_named", { color = copyText, name = info.name }))
+    end
+  end)
+end
+
 local function handlePick()
   picker.runPicker(function(hex, copyText)
     if hex == nil then
@@ -94,7 +108,7 @@ local function handlePick()
     setSelected(hex, 1)
     pushCurrentColor(hex, 1)
     saveHistoryToDisk()
-    customNotify(tr_color_picker, tr("color_picked", { color = copyText }))
+    notifyPicked(hex, copyText)
   end)
 end
 
@@ -104,7 +118,7 @@ local function handlePickFromPanel()
       return
     end
     setSelected(hex, 1)
-    customNotify(tr_color_picker, tr("color_picked", { color = copyText }))
+    notifyPicked(hex, copyText)
   end)
 end
 

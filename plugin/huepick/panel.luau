@@ -1,7 +1,8 @@
 --!nonstrict
 
-local SERVICE = "oldirtty/color_picker:service"
+local SERVICE = "68656c6c/huepick:service"
 local color = require("./color.luau")
+local picker = require("./picker.luau")
 local SWATCH_SIZE = 32
 
 local showCloseBtn = true
@@ -418,6 +419,105 @@ function onOpacityInputSubmit(opacityStr)
   render()
 end
 
+
+--==============================================
+-- NAME AND COLOUR VISION
+--==============================================
+
+local info = nil
+local infoHex = nil
+
+local inFlight = false
+
+-- One describe at a time: dragging the sliders changes the colour faster than
+-- processes start, so only the newest colour is asked for once one returns.
+local function request(hex)
+  inFlight = true
+  local sync = true
+  picker.describe(hex, function(i)
+    inFlight = false
+    if infoHex ~= hex then
+      request(infoHex)
+      return
+    end
+    info = i
+    if not sync then
+      render()
+    end
+  end)
+  sync = false
+end
+
+local function ensureInfo(current)
+  local hex = current:upper()
+  if infoHex == hex then
+    return
+  end
+  infoHex = hex
+  info = nil
+  if not inFlight then
+    request(hex)
+  end
+end
+
+local VISIONS = { "protan", "deutan", "tritan", "achroma" }
+
+local function renderNameBlock()
+  if info == nil then
+    if not noctalia.commandExists("huepick") then
+      return ui.label({ text = tr("tool_missing", { tool = "huepick" }), fontSize = 12, color = "on_surface_variant" })
+    end
+    return ui.label({ text = "…", fontSize = 18, color = "on_surface_variant" })
+  end
+
+  local mine = noctalia.getConfig("my-vision") or "none"
+  local rows = {}
+  for _, v in ipairs(VISIONS) do
+    local s = info.vision and info.vision[v]
+    if s then
+      local isMine = v == mine
+      local labelText = tr("vision." .. v)
+      if isMine then
+        labelText = labelText .. " · " .. tr("yours")
+      end
+      table.insert(
+        rows,
+        ui.row({ gap = 8, align = "center" }, {
+          ui.box({
+            width = 18,
+            height = 18,
+            fill = s.hex,
+            radius = 4,
+            border = isMine and "primary" or "outline_variant",
+            tooltip = s.hex,
+          }),
+          ui.label({
+            text = labelText,
+            fontSize = 12,
+            width = 170,
+            color = isMine and "primary" or "on_surface_variant",
+            fontWeight = isMine and "bold" or "normal",
+          }),
+          ui.label({ text = s.name .. " · " .. s.plain, fontSize = 12, flexGrow = 1, maxLines = 1 }),
+        })
+      )
+    end
+  end
+
+  return ui.column({ gap = 6 }, {
+    ui.label({ text = info.name, fontSize = 20, fontWeight = "bold", maxLines = 2 }),
+    ui.label({
+      text = info.plain .. " · " .. tr("nearest_to", {
+        hex = info.name_hex or "",
+        de = string.format("%.1f", tonumber(info.delta_e) or 0),
+      }),
+      fontSize = 12,
+      color = "on_surface_variant",
+    }),
+    ui.label({ text = tr("looks_like"), fontSize = 12, color = "primary", fontWeight = "bold" }),
+    ui.column({ gap = 4 }, rows),
+  })
+end
 --==============================================
 -- MAIN PANEL LOGIC
 --==============================================
@@ -451,6 +551,7 @@ function render()
     render()
   end
 
+  ensureInfo(current)
   local keySuffix = current .. "-" .. opacity
   local primaryKey = noctalia.getConfig("main-colorspace") or "hex"
   local primaryObj = colorspaces[primaryKey] or colorspaces.hex
@@ -479,6 +580,8 @@ function render()
     }),
 
     primaryObj.render(current, opacity, keySuffix, true),
+
+    renderNameBlock(),
 
     renderRecent(),
 
@@ -523,7 +626,7 @@ function onOpen(context)
   noctalia.state.watch("selectedColor", function(newHex)
     if waitingForPanelPick then
       waitingForPanelPick = false
-      noctalia.togglePanel("oldirtty/color_picker:panel")
+      noctalia.togglePanel("68656c6c/huepick:panel")
       return
     end
     commitInitialColorIfFirstChange(newHex)

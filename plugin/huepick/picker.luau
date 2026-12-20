@@ -49,6 +49,45 @@ local function buildHyprpickerArgs()
   return args
 end
 
+function picker.severity(): string
+  local s = tonumber(noctalia.getConfig("vision-severity")) or 100
+  return string.format("%.2f", math.min(math.max(s, 10), 100) / 100)
+end
+
+-- Name and colour-blind simulations of one hex, from `huepick describe`.
+-- Cached, since the panel asks again on every render.
+local described = {}
+function picker.describe(hex: string, onResult)
+  hex = hex:upper()
+  if not hex:match("^#%x%x%x%x%x%x$") then
+    onResult(nil)
+    return
+  end
+  local key = hex .. (noctalia.getConfig("name-list") or "full") .. picker.severity()
+  if described[key] ~= nil then
+    onResult(described[key])
+    return
+  end
+  if not noctalia.commandExists("huepick") then
+    onResult(nil)
+    return
+  end
+  local cmd = "huepick describe '" .. hex .. "' --list " .. (noctalia.getConfig("name-list") or "full") .. " --severity " .. picker.severity()
+  noctalia.runAsync(cmd, function(result)
+    if result.exitCode ~= 0 then
+      onResult(nil)
+      return
+    end
+    local info = noctalia.json.decode(result.stdout or "")
+    if type(info) == "table" then
+      described[key] = info
+      onResult(info)
+    else
+      onResult(nil)
+    end
+  end, 5000)
+end
+
 function picker.runPicker(onResult)
   local tr_color_picker = noctalia.tr("color_picker")
   local tr = function(k, subst)
@@ -58,9 +97,44 @@ function picker.runPicker(onResult)
     return noctalia.tr(k)
   end
 
-  local selected_picker = noctalia.getConfig("picker_tool") or "hyprpicker"
+  local selected_picker = noctalia.getConfig("picker_tool") or "huepick"
 
-  if selected_picker == "hyprpicker" then
+  if selected_picker == "huepick" then
+    if not noctalia.commandExists("huepick") then
+      noctalia.notifyError(tr_color_picker, tr("tool_missing", { tool = "huepick" }))
+      onResult(nil, nil)
+      return
+    end
+
+    local argv = "huepick --list " .. (noctalia.getConfig("name-list") or "full") .. " --severity " .. picker.severity()
+    noctalia.runAsync(argv, function(result)
+      -- exit 1 is a cancelled pick
+      if result.exitCode ~= 0 then
+        if result.exitCode ~= 1 then
+          noctalia.log("[HUEPICK] " .. argv .. " failed: " .. tostring(result.stderr))
+        end
+        onResult(nil, nil)
+        return
+      end
+      local hex = (result.stdout or ""):match("#%x%x%x%x%x%x")
+      if hex == nil then
+        noctalia.notifyError(tr_color_picker, tr("could_not_parse"))
+        onResult(nil, nil)
+        return
+      end
+      hex = hex:upper()
+      local copyText = hex
+      if COLORSPACE == "rgb" then
+        copyText = color_utils.formatRgb(hex, 1)
+      elseif COLORSPACE == "hsl" then
+        copyText = color_utils.formatHsl(hex, 1)
+      elseif noctalia.getConfig("lowercase-hex") then
+        copyText = hex:lower()
+      end
+      noctalia.copyToClipboard(copyText, "text/plain;charset=utf-8")
+      onResult(hex, copyText)
+    end, 300000)
+  elseif selected_picker == "hyprpicker" then
     if not noctalia.commandExists("hyprpicker") then
       noctalia.notifyError(tr_color_picker, tr("tool_missing", { tool = "hyprpicker" }))
       onResult(nil, nil)

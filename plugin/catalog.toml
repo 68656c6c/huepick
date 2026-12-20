@@ -1,0 +1,15 @@
+# Noctalia plugin source for huepick. One [[plugin]] row per plugin directory.
+
+[[plugin]]
+id = "68656c6c/huepick"
+name = "Huepick"
+version = "0.1.0"
+updated_at = 1797782400
+added_at = 1797782400
+author = "68656c6c"
+license = "MIT"
+icon = "palette"
+description = "Pick a colour from the screen and see its name, and how each type of colour blindness sees it."
+deprecated = false
+plugin_api = 43
+tags = ["theming", "utility", "bar", "panel", "accessibility"]

@@ -16,7 +16,7 @@ A screen color picker for Noctalia v5. Pick any pixel on your screen with [hyprp
 
 | Field      | Value |
 | ---------- | ----- |
-| ID         | `oldirtty/color_picker` |
+| ID         | `68656c6c/huepick` |
 | Plugin API | `43` |
 | Entries    | Service: `service`; bar widget: `widget`; panel: `panel` |
 
@@ -94,10 +94,10 @@ Alpha can be given as `0`–`1` or as a percentage.
 
 ```bash
 # Toggle the panel
-noctalia msg panel-toggle oldirtty/color_picker:panel
+noctalia msg panel-toggle 68656c6c/huepick:panel
 
 # Sample a color without opening the panel
-noctalia msg plugin oldirtty/color_picker:service all pick
+noctalia msg plugin 68656c6c/huepick:service all pick
 ```
 
 ## FAQ & Notes

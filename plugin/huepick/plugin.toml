@@ -1,24 +1,59 @@
-author = "oldirtty"
-id = "oldirtty/color_picker"
-name = "Color Picker"
-description = "Pick a color from your screen with hyprpicker or grim+slurp."
+author = "68656c6c"
+id = "68656c6c/huepick"
+name = "Huepick"
+description = "Pick a colour from the screen and see its name, and how each type of colour blindness sees it. Forked from oldirtty/color_picker."
 license = "MIT"
-version = "2.0.0"
+version = "0.1.0"
 plugin_api = 43
 icon = "palette"
-dependencies = ["hyprpicker", "grim", "slurp"]
-tags = ["theming", "utility", "bar", "panel"]
+dependencies = ["huepick"]
+tags = ["theming", "utility", "bar", "panel", "accessibility"]
 
 [[setting]]
 key = "picker_tool"
 type = "select"
-default = "hyprpicker"
+default = "huepick"
 label_key = "settings.picker_tool.label"
 description_key = "settings.picker_tool.description"
 options = [
+  { value = "huepick", label_key = "settings.picker_tool.options.huepick" },
   { value = "hyprpicker", label_key = "settings.picker_tool.options.hyprpicker" },
   { value = "grim_slurp", label_key = "settings.picker_tool.options.grim_slurp" }
 ]
+
+[[setting]]
+key = "name-list"
+type = "select"
+default = "full"
+label_key = "settings.name-list.label"
+description_key = "settings.name-list.description"
+options = [
+  { value = "full", label_key = "settings.name-list.options.full" },
+  { value = "bestof", label_key = "settings.name-list.options.bestof" }
+]
+
+[[setting]]
+key = "my-vision"
+type = "select"
+default = "none"
+label_key = "settings.my-vision.label"
+description_key = "settings.my-vision.description"
+options = [
+  { value = "none", label_key = "settings.my-vision.options.none" },
+  { value = "protan", label_key = "settings.my-vision.options.protan" },
+  { value = "deutan", label_key = "settings.my-vision.options.deutan" },
+  { value = "tritan", label_key = "settings.my-vision.options.tritan" },
+  { value = "achroma", label_key = "settings.my-vision.options.achroma" }
+]
+
+[[setting]]
+key = "vision-severity"
+type = "int"
+default = 100
+min = 10
+max = 100
+label_key = "settings.vision-severity.label"
+description_key = "settings.vision-severity.description"
 
 [[setting]]
 key = "main-colorspace"

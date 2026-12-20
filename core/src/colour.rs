@@ -216,6 +216,74 @@ pub fn hex(rgb: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
 }
 
+/// What a pick copies to the clipboard. The overlay cycles it with Alt and
+/// remembers it between runs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CopyFormat {
+    Hex,
+    Rgb,
+    Hsl,
+    Oklch,
+}
+
+impl CopyFormat {
+    pub const ALL: [CopyFormat; 4] = [CopyFormat::Hex, CopyFormat::Rgb, CopyFormat::Hsl, CopyFormat::Oklch];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CopyFormat::Hex => "hex",
+            CopyFormat::Rgb => "rgb",
+            CopyFormat::Hsl => "hsl",
+            CopyFormat::Oklch => "oklch",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<CopyFormat> {
+        CopyFormat::ALL.into_iter().find(|f| f.label() == s.trim())
+    }
+
+    pub fn next(self) -> CopyFormat {
+        let i = CopyFormat::ALL.iter().position(|f| *f == self).unwrap();
+        CopyFormat::ALL[(i + 1) % CopyFormat::ALL.len()]
+    }
+
+    /// The colour as CSS, ready to paste.
+    pub fn value(self, rgb: [u8; 3]) -> String {
+        match self {
+            CopyFormat::Hex => hex(rgb).to_uppercase(),
+            CopyFormat::Rgb => format!("rgb({}, {}, {})", rgb[0], rgb[1], rgb[2]),
+            CopyFormat::Hsl => {
+                let [h, s, l] = hsl(rgb);
+                format!("hsl({h:.0}, {s:.0}%, {l:.0}%)")
+            }
+            CopyFormat::Oklch => {
+                let [l, c, h] = oklch(rgb);
+                format!("oklch({l:.3} {c:.3} {h:.1})")
+            }
+        }
+    }
+
+    fn state_path() -> Option<std::path::PathBuf> {
+        crate::state_file("copy-format")
+    }
+
+    /// The format chosen last time, hex before the first choice.
+    pub fn load() -> CopyFormat {
+        Self::state_path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|s| CopyFormat::parse(&s))
+            .unwrap_or(CopyFormat::Hex)
+    }
+
+    pub fn save(self) {
+        let Some(p) = Self::state_path() else { return };
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(p, self.label());
+    }
+}
+
 pub fn oklch(rgb: [u8; 3]) -> [f32; 3] {
     let [l, a, b] = rgb_to_oklab(rgb);
     let h = b.atan2(a).to_degrees();
@@ -393,5 +461,20 @@ mod tests {
         let r = simulate([200, 60, 50], Vision::Protan, 1.0);
         let g = simulate([90, 140, 50], Vision::Protan, 1.0);
         assert!(delta_e(r, g) < delta_e([200, 60, 50], [90, 140, 50]));
+    }
+
+    #[test]
+    fn copy_formats_are_css() {
+        let c = [161, 135, 58];
+        assert_eq!(CopyFormat::Hex.value(c), "#A1873A");
+        assert_eq!(CopyFormat::Rgb.value(c), "rgb(161, 135, 58)");
+        assert!(CopyFormat::Hsl.value(c).starts_with("hsl(45, 47%, 43%"));
+        assert!(CopyFormat::Oklch.value(c).starts_with("oklch(0."));
+        let mut f = CopyFormat::Hex;
+        for _ in 0..CopyFormat::ALL.len() {
+            assert_eq!(CopyFormat::parse(f.label()), Some(f));
+            f = f.next();
+        }
+        assert_eq!(f, CopyFormat::Hex);
     }
 }

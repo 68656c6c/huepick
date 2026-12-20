@@ -184,12 +184,20 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 name = "huepick"
 version = "0.1.0"
 dependencies = [
- "ab_glyph",
+ "huepick-core",
  "libc",
  "smithay-client-toolkit",
- "tiny-skia",
  "wayland-protocols",
  "wayland-protocols-wlr",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "huepick-core"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "tiny-skia",
 ]
 
 [[package]]

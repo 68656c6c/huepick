@@ -2,7 +2,7 @@ use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
 use tiny_skia::{Color, FillRule, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, Rect, SpreadMode, Stroke, Transform};
 
 use crate::{
-    colour::{self, FrameFilter, NameList, Vision},
+    colour::{self, CopyFormat, FrameFilter, NameList, Vision},
     theme::{Fonts, Theme},
 };
 
@@ -164,6 +164,17 @@ impl Text<'_> {
         self.font.as_scaled(PxScale::from(self.px)).ascent()
     }
 
+    /// Height of a capital letter, for centring text on things beside it.
+    pub fn cap_height(&self) -> f32 {
+        let g = self.font.glyph_id('H').with_scale(PxScale::from(self.px));
+        self.font.outline_glyph(g).map_or(self.px * 0.7, |o| o.px_bounds().height())
+    }
+
+    /// Draws with the middle of its capitals at `mid`; returns the advance.
+    pub fn draw_mid(&self, pm: &mut Pixmap, s: &str, x: f32, mid: f32, c: [u8; 3], a: f32) -> f32 {
+        self.draw(pm, s, x, mid - self.ascent() + self.cap_height() / 2.0, c, a)
+    }
+
     /// Draws with the top of the line at y; returns the advance.
     pub fn draw(&self, pm: &mut Pixmap, s: &str, x: f32, y: f32, c: [u8; 3], a: f32) -> f32 {
         let f = self.font.as_scaled(PxScale::from(self.px));
@@ -219,10 +230,18 @@ pub struct Options {
     pub vision: Vision,
     /// noctalia's shell.corner_radius_scale
     pub radius_scale: f32,
+    /// Marked on the card; what a pick copies.
+    pub copy: CopyFormat,
+    /// The key reference is up, over the overlay.
+    pub keys: bool,
+    /// The pointer is on the key reference's close button.
+    pub keys_hover: bool,
 }
 
 pub struct Frame<'a> {
     pub base: &'a Pixmap,
+    /// `base` under the dimming around a sample, from `dim_frame`.
+    pub dimmed: &'a Pixmap,
     /// The true colours, for sampling: the base may be a simulation.
     pub truth: &'a Pixmap,
     pub sel: Option<Selection>,
@@ -272,8 +291,62 @@ fn swatch(pm: &mut Pixmap, x: f32, y: f32, s: f32, r: f32, c: [u8; 3], theme: &T
     stroke_round(pm, x, y, s, s, r, u.max(1.0), theme.outline, 1.0);
 }
 
-pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) {
-    out.data_mut().copy_from_slice(fr.base.data());
+/// A region of the frame, in buffer pixels: x, y, width, height.
+pub type Region = (i32, i32, i32, i32);
+
+/// Bounds of a float rectangle, two pixels wider on each side for antialiasing.
+fn rect(x: f32, y: f32, w: f32, h: f32) -> Region {
+    let (x0, y0) = ((x - 2.0).floor() as i32, (y - 2.0).floor() as i32);
+    (x0, y0, (x + w + 2.0).ceil() as i32 - x0, (y + h + 2.0).ceil() as i32 - y0)
+}
+
+const DIM: f32 = 0.35;
+
+/// The view as it looks around a sample. It changes only with the view, so a
+/// frame copies it instead of blending the whole screen again.
+pub fn dim_frame(base: &Pixmap, theme: &Theme) -> Pixmap {
+    let mut out = base.clone();
+    let (w, h) = (out.width() as f32, out.height() as f32);
+    fill(&mut out, 0.0, 0.0, w, h, theme.background, DIM);
+    out
+}
+
+/// Copies `r` of `src` into `out`, clipped to the frame.
+fn restore(out: &mut Pixmap, src: &Pixmap, r: Region) {
+    let (w, h) = (out.width() as i32, out.height() as i32);
+    let (x0, y0) = (r.0.clamp(0, w), r.1.clamp(0, h));
+    let (x1, y1) = ((r.0 + r.2).clamp(0, w), (r.1 + r.3).clamp(0, h));
+    if x0 >= x1 {
+        return;
+    }
+    let stride = w as usize * 4;
+    for y in y0 as usize..y1 as usize {
+        let span = y * stride + x0 as usize * 4..y * stride + x1 as usize * 4;
+        out.data_mut()[span.clone()].copy_from_slice(&src.data()[span]);
+    }
+}
+
+/// Draws the whole frame. Returns the regions that differ from the plain
+/// background, for `render_over`.
+pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) -> Vec<Region> {
+    let bg = if fr.sel.is_some() { fr.dimmed } else { fr.base };
+    out.data_mut().copy_from_slice(bg.data());
+    draw(out, fr, theme, fonts, opt)
+}
+
+/// Draws a frame over the previous one, whose regions were `prev`. Both must
+/// share the view and both have a selection or neither. Returns this frame's
+/// regions; every pixel that changed lies in these or in `prev`.
+pub fn render_over(out: &mut Pixmap, prev: &[Region], fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) -> Vec<Region> {
+    let bg = if fr.sel.is_some() { fr.dimmed } else { fr.base };
+    for r in prev {
+        restore(out, bg, *r);
+    }
+    draw(out, fr, theme, fonts, opt)
+}
+
+fn draw(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) -> Vec<Region> {
+    let mut drawn = Vec::new();
     let u = fr.u;
     let rad = opt.radius_scale;
     let (w, h) = (out.width() as f32, out.height() as f32);
@@ -285,26 +358,21 @@ pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &
         let msg = format!("Viewing as {}", vision_name(opt.vision));
         let tw = t.width(&msg);
         let (px, py) = (16.0 * u, 16.0 * u);
+        drawn.push(rect(px, py, tw + 32.0 * u, 36.0 * u));
         fill_round(out, px, py, tw + 32.0 * u, 36.0 * u, 18.0 * u * rad, theme.surface, 0.96);
         stroke_round(out, px, py, tw + 32.0 * u, 36.0 * u, 18.0 * u * rad, u.max(1.0), theme.outline, 1.0);
-        t.draw(out, &msg, px + 16.0 * u, py + 18.0 * u - t.ascent() * 0.62, theme.primary, 1.0);
+        t.draw_mid(out, &msg, px + 16.0 * u, py + 18.0 * u, theme.primary, 1.0);
     }
 
-    let Some(sel) = fr.sel else { return };
+    let Some(sel) = fr.sel else {
+        overlay_keys(out, &mut drawn, theme, fonts, opt, u);
+        return drawn;
+    };
     let s = sample(fr.truth, &sel);
     let (rx, ry, rw, rh) = (s.rect.0 as f32, s.rect.1 as f32, s.rect.2 as f32, s.rect.3 as f32);
 
-    let dim = 0.35;
-    fill(out, 0.0, 0.0, w, ry, theme.background, dim);
-    fill(out, 0.0, ry + rh, w, h - ry - rh, theme.background, dim);
-    fill(out, 0.0, ry, rx, rh, theme.background, dim);
-    fill(out, rx + rw, ry, w - rx - rw, rh, theme.background, dim);
-
-    let (cx, cy) = sel.cursor;
-    line(out, 0.0, cy + 0.5, rx - 4.0 * u, cy + 0.5, 1.0, theme.primary, 0.3);
-    line(out, rx + rw + 4.0 * u, cy + 0.5, w, cy + 0.5, 1.0, theme.primary, 0.3);
-    line(out, cx + 0.5, 0.0, cx + 0.5, ry - 4.0 * u, 1.0, theme.primary, 0.3);
-    line(out, cx + 0.5, ry + rh + 4.0 * u, cx + 0.5, h, 1.0, theme.primary, 0.3);
+    // the sample itself stays undimmed
+    restore(out, fr.base, (s.rect.0 as i32, s.rect.1 as i32, s.rect.2 as i32, s.rect.3 as i32));
 
     // The accent from 68656c6c.com: bracket corners and a figure tag on the sample.
     let pad = 3.0 * u;
@@ -316,14 +384,8 @@ pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &
         (bx, by, bw, bh)
     };
     outline(out, bx, by, bw, bh, u.max(1.0), theme.primary, 0.5);
-    let k = (8.0 * u).min(bw / 2.0);
     let t2 = 2.0 * u.max(1.0);
-    for (x, y, dx, dy) in [(bx, by, 1.0, 1.0), (bx + bw, by, -1.0, 1.0), (bx, by + bh, 1.0, -1.0), (bx + bw, by + bh, -1.0, -1.0)] {
-        let x0 = if dx > 0.0 { x - t2 } else { x - k };
-        let y0 = if dy > 0.0 { y - t2 } else { y - k };
-        fill(out, x0, if dy > 0.0 { y - t2 } else { y }, k + t2, t2, theme.primary, 1.0);
-        fill(out, if dx > 0.0 { x - t2 } else { x }, y0, t2, k + t2, theme.primary, 1.0);
-    }
+    corners(out, (bx, by, bw, bh), (8.0 * u).min(bw / 2.0), t2, theme.primary);
     let fig = if sel.is_area() {
         format!("FIG. 02 // {}×{}", s.rect.2, s.rect.3)
     } else {
@@ -331,9 +393,29 @@ pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &
     };
     let tf = Text { font: &fonts.label, px: 11.0 * u, tracking: 1.3 * u };
     let fy = if by > 20.0 * u { by - 16.0 * u } else { by + bh + 6.0 * u };
-    tf.draw(out, &fig, bx, fy, theme.primary, 0.9);
+    let fw = tf.draw(out, &fig, bx, fy, theme.primary, 0.9);
+    drawn.push(rect(bx - t2, by - t2, bw + 2.0 * t2, bh + 2.0 * t2));
+    drawn.push(rect(bx, fy, fw, 20.0 * u));
 
-    card(out, fr, &s, &sel, (bx, by, bw, bh), theme, fonts, opt);
+    drawn.push(card(out, fr, &s, &sel, (bx, by, bw, bh), theme, fonts, opt));
+
+    // the crosshair runs over the card, broken only around the sample
+    let (cx, cy) = sel.cursor;
+    drawn.push(rect(0.0, cy, w, 1.0));
+    drawn.push(rect(cx, 0.0, 1.0, h));
+    line(out, 0.0, cy + 0.5, rx - 4.0 * u, cy + 0.5, 1.0, theme.primary, 0.3);
+    line(out, rx + rw + 4.0 * u, cy + 0.5, w, cy + 0.5, 1.0, theme.primary, 0.3);
+    line(out, cx + 0.5, 0.0, cx + 0.5, ry - 4.0 * u, 1.0, theme.primary, 0.3);
+    line(out, cx + 0.5, ry + rh + 4.0 * u, cx + 0.5, h, 1.0, theme.primary, 0.3);
+    overlay_keys(out, &mut drawn, theme, fonts, opt, u);
+    drawn
+}
+
+fn overlay_keys(out: &mut Pixmap, drawn: &mut Vec<Region>, theme: &Theme, fonts: &Fonts, opt: &Options, u: f32) {
+    if opt.keys {
+        let (x, y) = overlay_keys_at(out.width(), u);
+        drawn.push(keys(out, x, y, None, opt.keys_hover, theme, fonts, opt, u).bounds);
+    }
 }
 
 fn vision_name(v: Vision) -> &'static str {
@@ -362,7 +444,7 @@ fn capitalise(s: &str) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32, f32, f32), theme: &Theme, fonts: &Fonts, opt: &Options) {
+fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32, f32, f32), theme: &Theme, fonts: &Fonts, opt: &Options) -> Region {
     let u = fr.u;
     let rad = opt.radius_scale;
     let (w, h) = (out.width() as f32, out.height() as f32);
@@ -383,21 +465,23 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     let row = 30.0 * u;
     let vision_h = 12.0 * u + 22.0 * u + 4.0 * row + 6.0 * u;
     let area_h = if s.dominant.is_empty() { 0.0 } else { gap + 12.0 * u + 22.0 * u + s.dominant.len() as f32 * row + 6.0 * u };
-    let ch = pad + head_h + gap + values_h + gap + vision_h + area_h + 8.0 * u + 18.0 * u + pad;
+    let ch = pad + head_h + gap + values_h + gap + vision_h + area_h + pad;
 
+    // Hangs off the square's bottom right corner; it flips left at the right
+    // edge and slides up at the bottom, over the crosshair if it must.
     let mut x = b.0 + b.2 + 14.0 * u;
     if x + cw > w - 8.0 * u {
         x = b.0 - 14.0 * u - cw;
     }
     x = x.clamp(8.0 * u, (w - cw - 8.0 * u).max(8.0 * u));
-    let y = b.1.clamp(8.0 * u, (h - ch - 8.0 * u).max(8.0 * u));
+    let y = (b.1 + b.3 + 14.0 * u).clamp(8.0 * u, (h - ch - 8.0 * u).max(8.0 * u));
 
     // soft shadow, then the panel
     for i in 1..=6 {
         let g = i as f32 * 2.0 * u;
         fill_round(out, x - g, y - g + 4.0 * u, cw + 2.0 * g, ch + 2.0 * g, r_panel + g, [0, 0, 0], 0.035);
     }
-    fill_round(out, x, y, cw, ch, r_panel, theme.surface, 0.97);
+    fill_round(out, x, y, cw, ch, r_panel, theme.surface, 1.0);
     stroke_round(out, x, y, cw, ch, r_panel, u.max(1.0), theme.outline, 1.0);
 
     // header: swatch tile, name, description, hex chip
@@ -427,7 +511,7 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     sub.draw(out, &desc, tx, cy + 30.0 * u, theme.on_surface_variant, 1.0);
     let chx = x + cw - pad - chip_w;
     fill_round(out, chx, cy + 2.0 * u, chip_w, 26.0 * u, r_small, theme.primary, 1.0);
-    chip.draw(out, &hex, chx + 10.0 * u, cy + 15.0 * u - chip.ascent() * 0.62, theme.on_primary, 1.0);
+    chip.draw_mid(out, &hex, chx + 10.0 * u, cy + 15.0 * u, theme.on_primary, 1.0);
     cy += head_h + gap;
 
     // values card: loupe and the colour in each notation
@@ -466,9 +550,15 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     ];
     let (kt, vt) = (body(12.0), body(14.0));
     let mut ry = ly + 2.0 * u;
-    for (k, v) in rows {
-        kt.draw(out, k, vx, ry + 1.0 * u, theme.on_surface_variant, 1.0);
-        vt.draw(out, &v, vx + 60.0 * u, ry, theme.on_surface, 1.0);
+    for ((k, v), fmt) in rows.into_iter().zip(CopyFormat::ALL) {
+        if fmt == opt.copy {
+            // a tint and a word, so the choice does not rest on colour alone
+            fill_round(out, vx - 6.0 * u, ry - 3.0 * u, ix + inner - vx, 22.0 * u, r_small, theme.primary, 0.16);
+            let tag = "COPY";
+            kt.draw_mid(out, tag, ix + inner - 14.0 * u - kt.width(tag), ry + 8.0 * u, theme.primary, 1.0);
+        }
+        kt.draw_mid(out, k, vx, ry + 8.0 * u, theme.on_surface_variant, 1.0);
+        vt.draw_mid(out, &v, vx + 60.0 * u, ry + 8.0 * u, theme.on_surface, 1.0);
         ry += 24.0 * u;
     }
     cy += values_h + gap;
@@ -488,10 +578,10 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
         }
         swatch(out, ix + 12.0 * u, ry, 20.0 * u, 5.0 * u * rad, sim, theme, u);
         let lt = if active { bold(14.0) } else { body(14.0) };
-        lt.draw(out, vision_label(v), ix + 42.0 * u, ry + 1.0 * u, if active { theme.primary } else { theme.on_surface_variant }, 1.0);
+        lt.draw_mid(out, vision_label(v), ix + 42.0 * u, ry + 10.0 * u, if active { theme.primary } else { theme.on_surface_variant }, 1.0);
         let t = body(14.0);
         let txt = t.fit(&format!("{} · {}", sn.name, colour::plain_description(sim)), inner - 144.0 * u);
-        t.draw(out, &txt, ix + 132.0 * u, ry + 1.0 * u, theme.on_surface, 1.0);
+        t.draw_mid(out, &txt, ix + 132.0 * u, ry + 10.0 * u, theme.on_surface, 1.0);
         ry += row;
     }
     cy += vision_h;
@@ -505,19 +595,15 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
         for (c, share) in &s.dominant {
             let dn = colour::nearest(*c, opt.list);
             swatch(out, ix + 12.0 * u, ry, 20.0 * u, 5.0 * u * rad, *c, theme, u);
-            body(14.0).draw(out, &format!("{:.0}%", share * 100.0), ix + 42.0 * u, ry + 1.0 * u, theme.on_surface_variant, 1.0);
+            body(14.0).draw_mid(out, &format!("{:.0}%", share * 100.0), ix + 42.0 * u, ry + 10.0 * u, theme.on_surface_variant, 1.0);
             let t = body(14.0);
             let txt = t.fit(&format!("{} · {}", dn.name, colour::hex(*c).to_uppercase()), inner - 144.0 * u);
-            t.draw(out, &txt, ix + 132.0 * u, ry + 1.0 * u, theme.on_surface, 1.0);
+            t.draw_mid(out, &txt, ix + 132.0 * u, ry + 10.0 * u, theme.on_surface, 1.0);
             ry += row;
         }
-        cy += area_h - gap;
     }
 
-    let foot = "Click to pick · drag for an area · scroll to resize · Tab to view as · Esc";
-    let ft = body(12.0);
-    let foot = ft.fit(foot, inner);
-    ft.draw(out, &foot, ix, cy + 10.0 * u, theme.on_surface_variant, 0.85);
+    rect(x - 12.0 * u, y - 8.0 * u, cw + 24.0 * u, ch + 24.0 * u)
 }
 
 /// Logical size of the companion chip.
@@ -542,8 +628,189 @@ pub fn chip(out: &mut Pixmap, c: [u8; 3], theme: &Theme, fonts: &Fonts, opt: &Op
     let max = w - m - 10.0 * u - tx;
     let named = colour::nearest(c, opt.list);
     let title = Text { font: &fonts.bold, px: 14.0 * u, tracking: 0.0 };
-    title.draw(out, &title.fit(named.name, max), tx, sy - 1.0 * u, theme.on_surface, 1.0);
+    // two lines centred as a pair on the swatch
+    title.draw_mid(out, &title.fit(named.name, max), tx, sy + s / 2.0 - 7.5 * u, theme.on_surface, 1.0);
     let sub = Text { font: &fonts.body, px: 12.0 * u, tracking: 0.0 };
     let line = format!("{} · {}", colour::plain_description(c), colour::hex(c).to_uppercase());
-    sub.draw(out, &sub.fit(&line, max), tx, sy + 17.0 * u, theme.on_surface_variant, 1.0);
+    sub.draw_mid(out, &sub.fit(&line, max), tx, sy + s / 2.0 + 8.0 * u, theme.on_surface_variant, 1.0);
+}
+
+/// The bracket corners from 68656c6c.com around (x, y, w, h): arms of `k`,
+/// `t` thick, just outside the box.
+fn corners(out: &mut Pixmap, (bx, by, bw, bh): (f32, f32, f32, f32), k: f32, t: f32, c: [u8; 3]) {
+    for (x, y, dx, dy) in [(bx, by, 1.0, 1.0), (bx + bw, by, -1.0, 1.0), (bx, by + bh, 1.0, -1.0), (bx + bw, by + bh, -1.0, -1.0)] {
+        let x0 = if dx > 0.0 { x - t } else { x - k };
+        let y0 = if dy > 0.0 { y - t } else { y - k };
+        fill(out, x0, if dy > 0.0 { y - t } else { y }, k + t, t, c, 1.0);
+        fill(out, if dx > 0.0 { x - t } else { x }, y0, t, k + t, c, 1.0);
+    }
+}
+
+/// A key and what it does. `keys` holds alternatives; a `+` inside one
+/// joins keys pressed together.
+pub type KeyRow<'a> = (&'a str, &'a [&'a str]);
+
+/// Rows of the key reference that belong together.
+pub type KeyGroup<'a> = &'a [KeyRow<'a>];
+
+/// The overlay's keys.
+pub const PICKER_KEYS: &[KeyGroup<'static>] = &[
+    &[
+        ("Pick the colour or the area", &["Click", "Enter"]),
+        ("Sample an area", &["Drag"]),
+        ("Grow or shrink the sample", &["Scroll"]),
+    ],
+    &[
+        ("See it as colour blind eyes do", &["Tab"]),
+        ("Change what gets copied", &["Alt"]),
+        ("Show or hide this card", &["?"]),
+    ],
+    &[("Close this card or cancel", &["Esc"]), ("Drop a drag or cancel", &["Right click"])],
+];
+
+const KEYS_W: f32 = 420.0;
+/// Room around the panel for its shadow and corners.
+const KEYS_MARGIN: f32 = 14.0;
+const KEYS_PAD: f32 = 22.0;
+/// The tag and the close button.
+const KEYS_HEAD: f32 = 26.0;
+const KEYS_ROW: f32 = 38.0;
+const KEYS_CHIP: f32 = 26.0;
+/// Between groups, with the divider in the middle.
+const KEYS_GAP: f32 = 22.0;
+const KEYS_CLOSE_R: f32 = 13.0;
+
+/// Where the key reference was drawn, in buffer pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct KeysLayout {
+    pub bounds: Region,
+    /// The close button.
+    pub close: Region,
+}
+
+impl KeysLayout {
+    pub fn on_close(&self, x: f32, y: f32) -> bool {
+        let r = self.close;
+        x >= r.0 as f32 && y >= r.1 as f32 && x < (r.0 + r.2) as f32 && y < (r.1 + r.3) as f32
+    }
+}
+
+fn key_groups<'a>(extra: Option<KeyGroup<'a>>) -> impl Iterator<Item = KeyGroup<'a>> {
+    PICKER_KEYS.iter().copied().chain(extra)
+}
+
+/// Logical size of the key reference, with an `extra` group after the
+/// overlay's.
+pub fn keys_size(extra: Option<KeyGroup>) -> (f32, f32) {
+    let groups: Vec<_> = key_groups(extra).collect();
+    let rows: usize = groups.iter().map(|g| g.len()).sum();
+    let h = 2.0 * KEYS_PAD + KEYS_HEAD + groups.len() as f32 * KEYS_GAP + rows as f32 * KEYS_ROW - (KEYS_ROW - KEYS_CHIP);
+    (KEYS_W + 2.0 * KEYS_MARGIN, h + 2.0 * KEYS_MARGIN)
+}
+
+/// The key reference at (x, y), the top left of `keys_size` times `u`;
+/// `hover` lights the close button.
+#[allow(clippy::too_many_arguments)]
+pub fn keys(out: &mut Pixmap, x: f32, y: f32, extra: Option<KeyGroup>, hover: bool, theme: &Theme, fonts: &Fonts, opt: &Options, u: f32) -> KeysLayout {
+    let (sw, sh) = keys_size(extra);
+    let m = KEYS_MARGIN * u;
+    let (px, py, pw, ph) = (x + m, y + m, sw * u - 2.0 * m, sh * u - 2.0 * m);
+    let rad = opt.radius_scale;
+    let r_panel = 16.0 * u * rad;
+    for i in 1..=6 {
+        let g = i as f32 * 2.0 * u;
+        fill_round(out, px - g, py - g + 4.0 * u, pw + 2.0 * g, ph + 2.0 * g, r_panel + g, [0, 0, 0], 0.035);
+    }
+    fill_round(out, px, py, pw, ph, r_panel, theme.surface, 1.0);
+    stroke_round(out, px, py, pw, ph, r_panel, u.max(1.0), theme.outline, 1.0);
+    corners(out, (px - 4.0 * u, py - 4.0 * u, pw + 8.0 * u, ph + 8.0 * u), 10.0 * u, 2.0 * u.max(1.0), theme.primary);
+
+    let pad = KEYS_PAD * u;
+    let (ix, mut cy) = (px + pad, py + pad);
+    let right = px + pw - pad;
+
+    let tag = Text { font: &fonts.label, px: 11.0 * u, tracking: 1.3 * u };
+    tag.draw(out, "FIG. 00 // KEYS", ix, cy + 5.0 * u, theme.primary, 0.9);
+    let close = keys_close(x, y, u);
+    let cr = KEYS_CLOSE_R * u;
+    let (ccx, ccy) = (close.0 as f32 + 2.0 + cr, close.1 as f32 + 2.0 + cr);
+    let (fill_a, cross) = if hover { (1.0, theme.on_primary) } else { (0.16, theme.on_surface) };
+    fill_round(out, ccx - cr, ccy - cr, 2.0 * cr, 2.0 * cr, cr, theme.primary, fill_a);
+    if !hover {
+        stroke_round(out, ccx - cr, ccy - cr, 2.0 * cr, 2.0 * cr, cr, u.max(1.0), theme.outline, 1.0);
+    }
+    let arm = 4.5 * u;
+    let lw = 1.6 * u.max(1.0);
+    line(out, ccx - arm, ccy - arm, ccx + arm, ccy + arm, lw, cross, 1.0);
+    line(out, ccx - arm, ccy + arm, ccx + arm, ccy - arm, lw, cross, 1.0);
+    cy += KEYS_HEAD * u;
+
+    let desc = Text { font: &fonts.body, px: 14.5 * u, tracking: 0.0 };
+    let key = Text { font: &fonts.bold, px: 13.0 * u, tracking: 0.0 };
+    let joint = Text { font: &fonts.body, px: 12.5 * u, tracking: 0.0 };
+    let chip_h = KEYS_CHIP * u;
+    let chip_w = |k: &str| key.width(k) + 18.0 * u;
+    let sep = 8.0 * u;
+    for g in key_groups(extra) {
+        // a hairline in the middle of the gap above every group
+        cy += KEYS_GAP * u / 2.0;
+        fill(out, ix, cy, right - ix, u.max(1.0), theme.outline, 1.0);
+        cy += KEYS_GAP * u / 2.0;
+        for (what, alts) in g {
+            // the keys sit flush right: lay them out from the right edge
+            let mut parts: Vec<(&str, bool)> = Vec::new();
+            for (n, alt) in alts.iter().enumerate() {
+                if n > 0 {
+                    parts.push(("or", false));
+                }
+                for (j, k) in alt.split('+').enumerate() {
+                    if j > 0 {
+                        parts.push(("+", false));
+                    }
+                    parts.push((k, true));
+                }
+            }
+            let width = |(s, chip): &(&str, bool)| if *chip { chip_w(s) } else { joint.width(s) };
+            let total: f32 = parts.iter().map(width).sum::<f32>() + sep * (parts.len() - 1) as f32;
+            let mut kx = right - total;
+            for p in &parts {
+                let (s, chip) = *p;
+                if chip {
+                    let w = chip_w(s);
+                    fill_round(out, kx, cy, w, chip_h, 6.0 * u * rad, theme.primary, 0.16);
+                    stroke_round(out, kx, cy, w, chip_h, 6.0 * u * rad, u.max(1.0), theme.outline, 1.0);
+                    key.draw_mid(out, s, kx + 9.0 * u, cy + chip_h / 2.0, theme.on_surface, 1.0);
+                } else {
+                    joint.draw_mid(out, s, kx, cy + chip_h / 2.0, theme.on_surface_variant, 1.0);
+                }
+                kx += width(p) + sep;
+            }
+            let room = right - total - ix - 12.0 * u;
+            desc.draw_mid(out, &desc.fit(what, room), ix, cy + chip_h / 2.0, theme.on_surface, 1.0);
+            cy += KEYS_ROW * u;
+        }
+    }
+
+    KeysLayout { bounds: rect(x, y, sw * u, sh * u), close }
+}
+
+/// Where the overlay puts the key reference on a frame `width` wide.
+pub fn overlay_keys_layout(width: u32, u: f32) -> KeysLayout {
+    let (sw, sh) = keys_size(None);
+    let (x, y) = overlay_keys_at(width, u);
+    KeysLayout { bounds: rect(x, y, sw * u, sh * u), close: keys_close(x, y, u) }
+}
+
+fn overlay_keys_at(width: u32, u: f32) -> (f32, f32) {
+    ((width as f32 - keys_size(None).0 * u) / 2.0, 24.0 * u)
+}
+
+/// Matches the button `keys` draws; the panel is always KEYS_W wide.
+fn keys_close(x: f32, y: f32, u: f32) -> Region {
+    let (sw, _) = keys_size(None);
+    let m = KEYS_MARGIN * u;
+    let cr = KEYS_CLOSE_R * u;
+    let ccx = x + sw * u - m - KEYS_PAD * u - cr;
+    let ccy = y + m + KEYS_PAD * u + cr - 5.0 * u;
+    rect(ccx - cr, ccy - cr, 2.0 * cr, 2.0 * cr)
 }

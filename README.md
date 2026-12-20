@@ -1,13 +1,15 @@
 # huepick
 
-A Wayland colour picker that names the colour and shows how it looks to each
-type of colour blindness.
+A colour picker for Wayland and Windows that names the colour and shows how it
+looks to each type of colour blindness.
 
 ![huepick sampling an area](docs/example.png)
 
 Click for a pixel or drag for an area. The card gives the nearest of ~32,000
 colour names, HEX/RGB/HSL/OKLCH, and the colour as protan, deutan, tritan and
-greyscale eyes see it. Tab shows the whole screen through each of those.
+greyscale eyes see it. Tab shows the whole screen through each of those. Text
+is set in Atkinson Hyperlegible Next, which ships inside huepick; `--font` or a
+`font =` line in the theme file picks another.
 
 ## Install
 
@@ -26,13 +28,28 @@ wlr-layer-shell and wlr-screencopy (niri, sway, Umbriel, Hyprland).
 
 ```
 huepick                      # pick, print the hex
-huepick --json -a            # print JSON, copy the hex
+huepick --json -a            # print JSON, copy as the card marks it
 huepick describe '#3a7bd5'   # describe without picking
 huepick companion            # toggle a chip by the pointer that names the colour under it
 ```
 
 Keys: click or Enter picks, drag samples an area, scroll resizes, Tab changes
-the view, Esc or right click cancels.
+the view, Alt cycles what gets copied (hex, RGB, HSL, OKLCH; remembered), Esc
+or right click cancels, and ? shows them all. `huepick keys` shows the same
+card on its own; drag it anywhere, close it with Esc or its ×.
+
+## Windows
+
+Each release has one `.exe`. Double click it for a tray icon: Win+Alt+C picks
+and copies, Win+Alt+N toggles the companion, and its menu can start it with
+Windows. From a terminal it takes the commands above. The card takes the accent
+colour and light or dark mode from Windows; `%APPDATA%\huepick\theme.conf`
+overrides them. Check a download against `SHA256SUMS`, or that this repo's CI
+built it:
+
+```
+gh attestation verify huepick-<version>-x86_64-windows.exe --repo 68656c6c/huepick
+```
 
 ## Noctalia
 

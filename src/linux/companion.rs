@@ -5,7 +5,6 @@
 
 use std::{
     os::fd::AsRawFd,
-    path::PathBuf,
     time::{Duration, Instant},
 };
 
@@ -30,7 +29,6 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler, raw::RawPool, slot::SlotPool},
 };
-use tiny_skia::Pixmap;
 use wayland_protocols::ext::{
     image_capture_source::v1::client::{
         ext_image_capture_source_v1::ExtImageCaptureSourceV1,
@@ -48,11 +46,14 @@ use wayland_protocols_wlr::screencopy::v1::client::{
     zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
 };
 
-use crate::{
-    Args,
+use huepick_core::{
+    Pixmap,
     render::{self, CHIP, Options},
     theme::{Fonts, Theme},
 };
+
+use super::find_font;
+use crate::Args;
 
 /// Gap between the pointer and the chip, in logical pixels.
 const OFFSET: i32 = 20;
@@ -110,37 +111,18 @@ struct App {
     warned: bool,
 }
 
-fn pid_file() -> PathBuf {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    dir.join("huepick-companion.pid")
-}
-
-/// Stops a running companion. True when there was one.
-fn stop_running() -> bool {
-    let Ok(pid) = std::fs::read_to_string(pid_file()) else { return false };
-    let Ok(pid) = pid.trim().parse::<i32>() else { return false };
-    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-    // the Nix wrapper runs the binary as .huepick-wrapped
-    if !comm.trim().trim_start_matches('.').starts_with("huepick") {
-        return false;
-    }
-    unsafe { libc::kill(pid, libc::SIGTERM) == 0 }
-}
-
 /// Starts companion mode, or stops it when it already runs, so one keybind
 /// toggles it.
 pub fn toggle(args: &Args) -> Result<(), String> {
-    if stop_running() {
-        let _ = std::fs::remove_file(pid_file());
+    if super::stop("companion") {
         eprintln!("huepick: companion stopped");
         return Ok(());
     }
-    std::fs::write(pid_file(), std::process::id().to_string()).map_err(|e| e.to_string())?;
+    let claim = super::Claim::take("companion");
     let res = run(args);
-    let _ = std::fs::remove_file(pid_file());
+    drop(claim);
     if let Err(e) = &res {
-        // started from a keybind, stderr goes nowhere the user sees
-        let _ = std::process::Command::new("notify-send").args(["huepick", e]).status();
+        super::notify(e);
     }
     res
 }
@@ -160,7 +142,7 @@ fn run(args: &Args) -> Result<(), String> {
         globals.bind(&qh, 1..=1, ()).map_err(|_| "compositor has no ext-image-copy-capture")?;
 
     let theme = Theme::load(args.theme.clone(), args.font.clone());
-    let fonts = Fonts::load(theme.font_family.as_deref());
+    let fonts = Fonts::load(theme.font_family.as_deref(), find_font);
     let raw = RawPool::new(4096, &shm).map_err(|e| e.to_string())?;
     let mut app = App {
         registry: RegistryState::new(&globals),
@@ -172,7 +154,7 @@ fn run(args: &Args) -> Result<(), String> {
         pointer: None,
         theme,
         fonts,
-        opt: Options { list: args.list, severity: args.severity, vision: args.vision, radius_scale: args.radius_scale },
+        opt: args.options(),
         pos: None,
         colour: None,
         in_flight: None,
@@ -409,7 +391,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, usize> for App {
                 let asked = app.in_flight.take();
                 if let Some(c) = app.read_pixel() {
                     if app.colour.is_none() {
-                        eprintln!("huepick: first colour {}", crate::colour::hex(c));
+                        eprintln!("huepick: first colour {}", huepick_core::colour::hex(c));
                     }
                     app.colour = Some(c);
                 }

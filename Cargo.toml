@@ -1,3 +1,7 @@
+[workspace]
+members = ["core"]
+default-members = [".", "core"]
+
 [package]
 name = "huepick"
 version = "0.1.0"
@@ -6,12 +10,32 @@ license = "MIT"
 description = "Screen colour picker with colour names and colour-blind simulation"
 
 [dependencies]
+huepick-core = { path = "core" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 smithay-client-toolkit = "0.21.1"
-tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd", "png-format"] }
-ab_glyph = "0.2.33"
 libc = "0.2"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Console",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 lto = "thin"

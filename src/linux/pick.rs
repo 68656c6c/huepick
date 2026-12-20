@@ -31,15 +31,19 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
-use tiny_skia::Pixmap;
 
-use crate::{
-    Args,
-    colour::Vision,
+use huepick_core::{
+    Pixmap,
+    SCROLL_NOTCH,
+    colour::{CopyFormat, Vision},
     load_ppm,
     render::{self, Frame, Options, Selection},
+    resize,
     theme::{Fonts, Theme},
 };
+
+use super::find_font;
+use crate::Args;
 
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
@@ -50,6 +54,7 @@ struct Surf {
     pool: SlotPool,
     shot: Pixmap,
     view: Pixmap,
+    dimmed: Pixmap,
     view_mode: Vision,
     out: Pixmap,
     logical: (u32, u32),
@@ -79,6 +84,12 @@ struct App {
     opt: Options,
     hover_size: u32,
     scroll_acc: f64,
+    /// The left press closed the key card or a right press dropped the drag;
+    /// the left release then picks nothing.
+    skip_release: bool,
+    /// A right press with no drag: leave on its release, so the release does
+    /// not reach the window underneath.
+    cancel_on_release: bool,
     exit: bool,
     picked: Option<[u8; 3]>,
 }
@@ -94,7 +105,11 @@ fn grim(output: &str) -> Result<Pixmap, String> {
     load_ppm(&out.stdout).ok_or_else(|| "grim gave no PPM".into())
 }
 
-pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
+pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
+    if super::running("pick").is_some() {
+        return Ok(None);
+    }
+    let _claim = super::Claim::take("pick");
     let conn = Connection::connect_to_env().map_err(|e| format!("no Wayland display: {e}"))?;
     let (globals, mut queue) = registry_queue_init(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
@@ -104,7 +119,7 @@ pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
     let viewporter = SimpleGlobal::<WpViewporter, 1>::bind(&globals, &qh).map_err(|_| "no wp_viewporter")?;
 
     let theme = Theme::load(args.theme.clone(), args.font.clone());
-    let fonts = Fonts::load(theme.font_family.as_deref());
+    let fonts = Fonts::load(theme.font_family.as_deref(), find_font);
     let mut app = App {
         registry: RegistryState::new(&globals),
         seats: SeatState::new(&globals, &qh),
@@ -116,9 +131,11 @@ pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
         keyboard: None,
         theme,
         fonts,
-        opt: Options { list: args.list, severity: args.severity, vision: args.vision, radius_scale: args.radius_scale },
+        opt: Options { keys: huepick_core::first_time("seen-keys"), ..args.options() },
         hover_size: 1,
         scroll_acc: 0.0,
+        skip_release: false,
+        cancel_on_release: false,
         exit: false,
         picked: None,
     };
@@ -151,11 +168,13 @@ pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
         let (w, h) = (shot.width(), shot.height());
         let pool = SlotPool::new((w * h * 4) as usize, &app.shm).map_err(|e| e.to_string())?;
         let view = render::filter_frame(&shot, app.opt.vision, app.opt.severity);
+        let dimmed = render::dim_frame(&view, &app.theme);
         app.surfs.push(Surf {
             layer,
             viewport,
             pool,
             view,
+            dimmed,
             view_mode: app.opt.vision,
             out: Pixmap::new(w, h).unwrap(),
             shot,
@@ -170,7 +189,7 @@ pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
     while !app.exit {
         queue.blocking_dispatch(&mut app).map_err(|e| e.to_string())?;
     }
-    Ok(app.picked)
+    Ok(app.picked.map(|c| (c, app.opt.copy)))
 }
 
 impl App {
@@ -193,10 +212,11 @@ impl App {
         s.dirty = false;
         if s.view_mode != self.opt.vision {
             s.view = render::filter_frame(&s.shot, self.opt.vision, self.opt.severity);
+            s.dimmed = render::dim_frame(&s.view, &self.theme);
             s.view_mode = self.opt.vision;
         }
         let u = s.u();
-        let fr = Frame { base: &s.view, truth: &s.shot, sel: s.sel, u };
+        let fr = Frame { base: &s.view, dimmed: &s.dimmed, truth: &s.shot, sel: s.sel, u };
         render::render(&mut s.out, &fr, &self.theme, &self.fonts, &self.opt);
 
         let (w, h) = (s.out.width() as i32, s.out.height() as i32);
@@ -301,9 +321,22 @@ impl KeyboardHandler for App {
 
     fn press_key(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, ev: KeyEvent) {
         match ev.keysym {
+            Keysym::Escape if self.opt.keys => {
+                self.opt.keys = false;
+                self.redraw_all(qh);
+            }
             Keysym::Escape | Keysym::q => self.exit = true,
+            Keysym::question => {
+                self.opt.keys = !self.opt.keys;
+                self.redraw_all(qh);
+            }
             Keysym::Tab => {
                 self.opt.vision = self.opt.vision.next();
+                self.redraw_all(qh);
+            }
+            Keysym::Alt_L | Keysym::Alt_R => {
+                self.opt.copy = self.opt.copy.next();
+                self.opt.copy.save();
                 self.redraw_all(qh);
             }
             Keysym::Return | Keysym::KP_Enter | Keysym::space => {
@@ -341,16 +374,31 @@ impl PointerHandler for App {
                     self.surfs[i].sel = None;
                 }
                 PointerEventKind::Motion { .. } => {
+                    let hover = self.opt.keys && render::overlay_keys_layout(self.surfs[i].out.width(), u).on_close(pos.0, pos.1);
+                    if hover != self.opt.keys_hover {
+                        self.opt.keys_hover = hover;
+                        self.redraw_all(qh);
+                    }
                     let hs = self.hover_size;
                     let sel = self.surfs[i].sel.get_or_insert(Selection { cursor: pos, anchor: None, hover_size: hs });
                     sel.cursor = pos;
                 }
                 PointerEventKind::Press { button, .. } if button == BTN_LEFT => {
+                    if self.opt.keys && render::overlay_keys_layout(self.surfs[i].out.width(), u).on_close(pos.0, pos.1) {
+                        self.opt.keys = false;
+                        self.opt.keys_hover = false;
+                        self.skip_release = true;
+                        self.redraw_all(qh);
+                        continue;
+                    }
                     if let Some(sel) = &mut self.surfs[i].sel {
                         sel.anchor = Some(pos);
                     }
                 }
                 PointerEventKind::Release { button, .. } if button == BTN_LEFT => {
+                    if std::mem::take(&mut self.skip_release) {
+                        continue;
+                    }
                     if let Some(sel) = &mut self.surfs[i].sel {
                         sel.cursor = pos;
                     }
@@ -360,8 +408,16 @@ impl PointerHandler for App {
                 PointerEventKind::Press { button, .. } if button == BTN_RIGHT => {
                     // drop a drag in progress, or leave when there is none
                     match &mut self.surfs[i].sel {
-                        Some(sel) if sel.anchor.is_some() => sel.anchor = None,
-                        _ => self.exit = true,
+                        Some(sel) if sel.anchor.is_some() => {
+                            sel.anchor = None;
+                            self.skip_release = true;
+                        }
+                        _ => self.cancel_on_release = true,
+                    }
+                }
+                PointerEventKind::Release { button, .. } if button == BTN_RIGHT => {
+                    if self.cancel_on_release {
+                        self.exit = true;
                     }
                 }
                 PointerEventKind::Axis { vertical, .. } => {
@@ -421,35 +477,3 @@ impl ProvidesRegistryState for App {
 }
 
 smithay_client_toolkit::delegate_dispatch2!(App);
-
-const MAX_HOVER: u32 = 255;
-const SCROLL_NOTCH: f64 = 10.0;
-
-/// Next sample size, odd so the square stays centred on the pointer. Steps grow
-/// with the size, so a few notches go from one pixel to a large patch.
-fn resize(size: u32, grow: bool) -> u32 {
-    let step = (size / 4).max(1) * 2;
-    let next = if grow { size + step } else { size.saturating_sub(step).max(1) };
-    (next | 1).min(MAX_HOVER)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::resize;
-
-    #[test]
-    fn resize_stays_odd_and_round_trips_to_one() {
-        let mut s = 1;
-        let mut ups = 0;
-        while s < super::MAX_HOVER {
-            s = resize(s, true);
-            assert_eq!(s % 2, 1);
-            ups += 1;
-        }
-        assert!(ups < 20, "{ups} notches to the maximum");
-        for _ in 0..40 {
-            s = resize(s, false);
-        }
-        assert_eq!(s, 1);
-    }
-}

@@ -28,3 +28,29 @@ jobs:
         with:
           name: preview
           path: preview/
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup update stable --no-self-update
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked --workspace
+      # what runs without a desktop: names, the font lookup and the renderer
+      - run: |
+          target\release\huepick.exe describe '#3a7bd5'
+          target\release\huepick.exe chip '#a1873a' chip.png
+          target\release\huepick.exe demo demo.png
+          target\release\huepick.exe keycard keys.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: huepick-x86_64-windows
+          path: target/release/huepick.exe
+      # renders to check the drawing by eye, kept apart from the download
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-previews
+          path: |
+            chip.png
+            demo.png
+            keys.png

@@ -13,7 +13,7 @@ use std::{path::PathBuf, process::ExitCode};
 
 use huepick_core::{
     Pixmap, colour,
-    colour::{NameList, Vision},
+    colour::{CopyFormat, NameList, Vision},
     load_ppm, render, test_shot,
     theme::{Fonts, Theme},
 };
@@ -42,7 +42,8 @@ const USAGE_PLATFORM: &str = "";
 const USAGE_OPTIONS: &str = "
 options:
   --json            print the full description on pick
-  -a, --autocopy    copy the hex to the clipboard
+  -a, --autocopy    copy the colour to the clipboard, as the card marks it
+  --copy hex|rgb|hsl|oklch   what to copy (default: the last choice; Alt cycles it)
   --list full|bestof   name list (default full: about 32,000 names)
   --vision normal|protan|deutan|tritan|achroma   start in a simulated view
   --severity <0..1> strength of the simulation (default 1)
@@ -64,13 +65,14 @@ pub struct Args {
     pub theme: Option<PathBuf>,
     pub font: Option<String>,
     pub radius_scale: f32,
+    pub copy: CopyFormat,
     pub positional: Vec<String>,
     pub shot: Option<PathBuf>,
 }
 
 impl Args {
     pub fn options(&self) -> render::Options {
-        render::Options { list: self.list, severity: self.severity, vision: self.vision, radius_scale: self.radius_scale }
+        render::Options { list: self.list, severity: self.severity, vision: self.vision, radius_scale: self.radius_scale, copy: self.copy }
     }
 }
 
@@ -84,6 +86,7 @@ fn parse() -> Result<Args, String> {
         theme: None,
         font: None,
         radius_scale: 1.0,
+        copy: CopyFormat::load(),
         positional: Vec::new(),
         shot: None,
     };
@@ -110,6 +113,10 @@ fn parse() -> Result<Args, String> {
             "--font" => a.font = Some(val()?),
             "--radius-scale" => a.radius_scale = val()?.parse().map_err(|_| "bad radius scale".to_string())?,
             "--shot" => a.shot = Some(val()?.into()),
+            "--copy" => {
+                let v = val()?;
+                a.copy = CopyFormat::parse(&v).ok_or(format!("unknown format {v}"))?;
+            }
             _ => a.positional.push(arg),
         }
     }
@@ -186,9 +193,9 @@ fn main() -> ExitCode {
         None if !console => platform::tray(&args),
         Some(o) if o != "pick" => Err(format!("unknown command {o}")),
         _ => match platform::pick(&args) {
-            Ok(Some(c)) => {
+            Ok(Some((c, format))) => {
                 if args.autocopy {
-                    platform::copy(&colour::hex(c));
+                    platform::copy(&format.value(c));
                 }
                 if args.json {
                     println!("{}", colour::describe_json(c, args.list, args.severity));

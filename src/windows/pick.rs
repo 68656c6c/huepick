@@ -9,7 +9,7 @@ use std::{
 
 use huepick_core::{
     Pixmap,
-    colour::Vision,
+    colour::{CopyFormat, Vision},
     render::{self, Frame, Options, Region, Selection},
     resize,
     theme::{Fonts, Theme},
@@ -18,12 +18,12 @@ use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::{BeginPaint, DIB_RGB_COLORS, EndPaint, InvalidateRect, PAINTSTRUCT, SetDIBitsToDevice},
     UI::{
-        Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE, VK_RETURN, VK_SPACE, VK_TAB},
+        Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE, VK_MENU, VK_RETURN, VK_SPACE, VK_TAB},
         WindowsAndMessaging::{
             CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, MSG,
             PostQuitMessage, SW_SHOW, SetCursor, SetForegroundWindow, ShowWindow, TranslateMessage, WM_CLOSE,
             WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-            WM_PAINT, WM_RBUTTONDOWN, WM_SETCURSOR, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            WM_PAINT, WM_RBUTTONDOWN, WM_SETCURSOR, WM_SYSKEYDOWN, WM_SYSKEYUP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
         },
     },
 };
@@ -69,7 +69,7 @@ thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
-pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
+pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
     super::dpi_aware();
     let (theme, fonts) = crate::theme_and_fonts(args);
     let monitors = capture::monitors();
@@ -159,7 +159,7 @@ pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
     for h in hwnds {
         unsafe { DestroyWindow(h) };
     }
-    Ok(st.and_then(|s| s.picked))
+    Ok(st.and_then(|s| s.picked.map(|c| (c, s.opt.copy))))
 }
 
 fn point(lp: LPARAM) -> (f32, f32) {
@@ -273,6 +273,19 @@ impl State {
                 }
                 Some(0)
             }
+            // Alt cycles the copy format; handled here so it does not open the
+            // window menu. Bit 30 marks a held key repeating.
+            WM_SYSKEYDOWN if wp as u16 == VK_MENU => {
+                if lp & (1 << 30) == 0 {
+                    self.opt.copy = self.opt.copy.next();
+                    self.opt.copy.save();
+                    for j in 0..self.wins.len() {
+                        self.invalidate(j);
+                    }
+                }
+                Some(0)
+            }
+            WM_SYSKEYUP if wp as u16 == VK_MENU => Some(0),
             WM_CLOSE => {
                 unsafe { PostQuitMessage(0) };
                 Some(0)

@@ -2,7 +2,7 @@ use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
 use tiny_skia::{Color, FillRule, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, Rect, SpreadMode, Stroke, Transform};
 
 use crate::{
-    colour::{self, FrameFilter, NameList, Vision},
+    colour::{self, CopyFormat, FrameFilter, NameList, Vision},
     theme::{Fonts, Theme},
 };
 
@@ -219,6 +219,8 @@ pub struct Options {
     pub vision: Vision,
     /// noctalia's shell.corner_radius_scale
     pub radius_scale: f32,
+    /// Marked on the card; what a pick copies.
+    pub copy: CopyFormat,
 }
 
 pub struct Frame<'a> {
@@ -525,7 +527,13 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     ];
     let (kt, vt) = (body(12.0), body(14.0));
     let mut ry = ly + 2.0 * u;
-    for (k, v) in rows {
+    for ((k, v), fmt) in rows.into_iter().zip(CopyFormat::ALL) {
+        if fmt == opt.copy {
+            // a tint and a word, so the choice does not rest on colour alone
+            fill_round(out, vx - 6.0 * u, ry - 3.0 * u, ix + inner - vx, 22.0 * u, r_small, theme.primary, 0.16);
+            let tag = "COPY";
+            kt.draw(out, tag, ix + inner - 14.0 * u - kt.width(tag), ry + 1.0 * u, theme.primary, 1.0);
+        }
         kt.draw(out, k, vx, ry + 1.0 * u, theme.on_surface_variant, 1.0);
         vt.draw(out, &v, vx + 60.0 * u, ry, theme.on_surface, 1.0);
         ry += 24.0 * u;
@@ -573,7 +581,7 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
         cy += area_h - gap;
     }
 
-    let foot = "Click to pick · drag for an area · scroll to resize · Tab to view as · Esc";
+    let foot = "Click picks · drag for an area · scroll resizes · Tab: view as · Alt: copy as · Esc";
     let ft = body(12.0);
     let foot = ft.fit(foot, inner);
     ft.draw(out, &foot, ix, cy + 10.0 * u, theme.on_surface_variant, 0.85);

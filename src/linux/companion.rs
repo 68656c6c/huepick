@@ -173,7 +173,7 @@ fn run(args: &Args) -> Result<(), String> {
         pointer: None,
         theme,
         fonts,
-        opt: Options { list: args.list, severity: args.severity, vision: args.vision, radius_scale: args.radius_scale },
+        opt: args.options(),
         pos: None,
         colour: None,
         in_flight: None,

@@ -230,7 +230,7 @@ impl Tray {
         if self.picking {
             return;
         }
-        let child = match self.spawn(&["pick"]) {
+        let child = match self.spawn(&["pick", "--autocopy"]) {
             Ok(c) => c,
             Err(e) => return self.balloon("huepick", &format!("cannot start a pick: {e}"), true),
         };
@@ -250,10 +250,10 @@ impl Tray {
     }
 
     fn picked(&self, hex: &str) {
+        // the pick copied it, in the format its card marked
         let Some(c) = colour::parse_hex(hex) else { return };
-        super::copy(hex);
         let named = colour::nearest(c, self.list);
-        let text = format!("{}, {}. Copied.", hex.to_uppercase(), colour::plain_description(c));
+        let text = format!("{}, {}. Copied as {}.", hex.to_uppercase(), colour::plain_description(c), colour::CopyFormat::load().value(c));
         self.balloon(named.name, &text, false);
     }
 

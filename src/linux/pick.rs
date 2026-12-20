@@ -35,7 +35,7 @@ use smithay_client_toolkit::{
 use huepick_core::{
     Pixmap,
     SCROLL_NOTCH,
-    colour::Vision,
+    colour::{CopyFormat, Vision},
     load_ppm,
     render::{self, Frame, Options, Selection},
     resize,
@@ -99,7 +99,7 @@ fn grim(output: &str) -> Result<Pixmap, String> {
     load_ppm(&out.stdout).ok_or_else(|| "grim gave no PPM".into())
 }
 
-pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
+pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
     let conn = Connection::connect_to_env().map_err(|e| format!("no Wayland display: {e}"))?;
     let (globals, mut queue) = registry_queue_init(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
@@ -121,7 +121,7 @@ pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
         keyboard: None,
         theme,
         fonts,
-        opt: Options { list: args.list, severity: args.severity, vision: args.vision, radius_scale: args.radius_scale },
+        opt: args.options(),
         hover_size: 1,
         scroll_acc: 0.0,
         exit: false,
@@ -177,7 +177,7 @@ pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
     while !app.exit {
         queue.blocking_dispatch(&mut app).map_err(|e| e.to_string())?;
     }
-    Ok(app.picked)
+    Ok(app.picked.map(|c| (c, app.opt.copy)))
 }
 
 impl App {
@@ -312,6 +312,11 @@ impl KeyboardHandler for App {
             Keysym::Escape | Keysym::q => self.exit = true,
             Keysym::Tab => {
                 self.opt.vision = self.opt.vision.next();
+                self.redraw_all(qh);
+            }
+            Keysym::Alt_L | Keysym::Alt_R => {
+                self.opt.copy = self.opt.copy.next();
+                self.opt.copy.save();
                 self.redraw_all(qh);
             }
             Keysym::Return | Keysym::KP_Enter | Keysym::space => {

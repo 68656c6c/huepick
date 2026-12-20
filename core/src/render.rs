@@ -456,16 +456,14 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     let area_h = if s.dominant.is_empty() { 0.0 } else { gap + 12.0 * u + 22.0 * u + s.dominant.len() as f32 * row + 6.0 * u };
     let ch = pad + head_h + gap + values_h + gap + vision_h + area_h + pad;
 
-    // Hangs off the square's bottom right corner, clear of the crosshair;
-    // flips to the other side of the square where the screen runs out.
-    let (px, py) = sel.cursor;
-    let clear = 16.0 * u;
-    let edge = 8.0 * u;
-    let (right, below) = (px.max(b.0 + b.2) + clear, py.max(b.1 + b.3) + clear);
-    let (left, above) = (px.min(b.0) - clear - cw, py.min(b.1) - clear - ch);
-    let x = if right + cw <= w - edge || left < edge { right } else { left };
-    let y = if below + ch <= h - edge || above < edge { below } else { above };
-    let (x, y) = (x.clamp(edge, (w - cw - edge).max(edge)), y.clamp(edge, (h - ch - edge).max(edge)));
+    // Hangs off the square's bottom right corner; it flips left at the right
+    // edge and slides up at the bottom, over the crosshair if it must.
+    let mut x = b.0 + b.2 + 14.0 * u;
+    if x + cw > w - 8.0 * u {
+        x = b.0 - 14.0 * u - cw;
+    }
+    x = x.clamp(8.0 * u, (w - cw - 8.0 * u).max(8.0 * u));
+    let y = (b.1 + b.3 + 14.0 * u).clamp(8.0 * u, (h - ch - 8.0 * u).max(8.0 * u));
 
     // soft shadow, then the panel
     for i in 1..=6 {

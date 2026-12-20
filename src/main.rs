@@ -27,6 +27,7 @@ usage:
   huepick name <colour>             the nearest name only
   huepick companion                 a chip by the pointer naming the colour under it;
                                     run again to stop it
+  huepick keys                      the keys, on their own
   huepick demo <out.png> [--shot <in.ppm>]
                                     render the overlay offline, for previews and CI
 ";
@@ -72,7 +73,7 @@ pub struct Args {
 
 impl Args {
     pub fn options(&self) -> render::Options {
-        render::Options { list: self.list, severity: self.severity, vision: self.vision, radius_scale: self.radius_scale, copy: self.copy }
+        render::Options { list: self.list, severity: self.severity, vision: self.vision, radius_scale: self.radius_scale, copy: self.copy, keys: false }
     }
 }
 
@@ -186,6 +187,7 @@ fn main() -> ExitCode {
         Some("demo") => demo(&args),
         Some("companion") => platform::companion(&args),
         Some("chip") => chip_demo(&args),
+        Some("keys") => platform::keys(&args),
         #[cfg(windows)]
         Some("tray") => platform::tray(&args),
         // started from Explorer, with nothing to print to

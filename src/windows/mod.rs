@@ -1,5 +1,6 @@
 mod capture;
 mod companion;
+mod keys;
 mod pick;
 mod tray;
 
@@ -28,6 +29,7 @@ use windows_sys::Win32::{
 };
 
 pub use companion::toggle as companion;
+pub use keys::run as keys;
 pub use pick::run as pick;
 pub use tray::run as tray;
 

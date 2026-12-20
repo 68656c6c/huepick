@@ -51,6 +51,7 @@ const ID_PICK: usize = 1;
 const ID_COMPANION: usize = 2;
 const ID_STARTUP: usize = 3;
 const ID_QUIT: usize = 4;
+const ID_KEYS: usize = 5;
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -284,6 +285,7 @@ impl Tray {
             AppendMenuW(m, MF_SEPARATOR, 0, null());
             let check = if on_startup { MF_CHECKED } else { 0 };
             AppendMenuW(m, MF_STRING | check, ID_STARTUP, wide("Start with Windows").as_ptr());
+            AppendMenuW(m, MF_STRING, ID_KEYS, wide("Keys").as_ptr());
             AppendMenuW(m, MF_STRING, ID_QUIT, wide("Quit").as_ptr());
             let mut p = POINT { x: 0, y: 0 };
             GetCursorPos(&mut p);
@@ -306,6 +308,11 @@ impl Tray {
                     RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), REG_SZ, v.as_ptr().cast(), (v.len() * 2) as u32);
                 }
             },
+            ID_KEYS => {
+                if let Ok(c) = self.spawn(&["keys"]) {
+                    std::thread::spawn(move || c.wait_with_output());
+                }
+            }
             ID_QUIT => unsafe { PostQuitMessage(0) },
             _ => {}
         }
@@ -364,4 +371,9 @@ fn make_icon() -> HICON {
         DeleteDC(mem);
         icon
     }
+}
+
+/// The tray's hotkeys, for the key reference.
+pub fn hotkeys() -> [(&'static str, &'static str); 2] {
+    [(PICK_KEY.1, "pick a colour and copy it"), (COMPANION_KEY.1, "companion on or off")]
 }

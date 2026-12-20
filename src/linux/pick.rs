@@ -309,7 +309,15 @@ impl KeyboardHandler for App {
 
     fn press_key(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, ev: KeyEvent) {
         match ev.keysym {
+            Keysym::Escape if self.opt.keys => {
+                self.opt.keys = false;
+                self.redraw_all(qh);
+            }
             Keysym::Escape | Keysym::q => self.exit = true,
+            Keysym::question => {
+                self.opt.keys = !self.opt.keys;
+                self.redraw_all(qh);
+            }
             Keysym::Tab => {
                 self.opt.vision = self.opt.vision.next();
                 self.redraw_all(qh);

@@ -23,7 +23,7 @@ use windows_sys::Win32::{
             CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, MSG,
             PostQuitMessage, SW_SHOW, SetCursor, SetForegroundWindow, ShowWindow, TranslateMessage, WM_CLOSE,
             WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-            WM_PAINT, WM_RBUTTONDOWN, WM_SETCURSOR, WM_SYSKEYDOWN, WM_SYSKEYUP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            WM_PAINT, WM_RBUTTONDOWN, WM_SETCURSOR, WM_CHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
         },
     },
 };
@@ -257,6 +257,12 @@ impl State {
             }
             WM_KEYDOWN => {
                 match wp as u16 {
+                    VK_ESCAPE if self.opt.keys => {
+                        self.opt.keys = false;
+                        for j in 0..self.wins.len() {
+                            self.invalidate(j);
+                        }
+                    }
                     VK_ESCAPE | VK_Q => unsafe { PostQuitMessage(0) },
                     VK_TAB => {
                         self.opt.vision = self.opt.vision.next();
@@ -286,6 +292,13 @@ impl State {
                 Some(0)
             }
             WM_SYSKEYUP if wp as u16 == VK_MENU => Some(0),
+            WM_CHAR if wp == b'?' as usize => {
+                self.opt.keys = !self.opt.keys;
+                for j in 0..self.wins.len() {
+                    self.invalidate(j);
+                }
+                Some(0)
+            }
             WM_CLOSE => {
                 unsafe { PostQuitMessage(0) };
                 Some(0)

@@ -221,6 +221,8 @@ pub struct Options {
     pub radius_scale: f32,
     /// Marked on the card; what a pick copies.
     pub copy: CopyFormat,
+    /// The key reference is up, over the overlay.
+    pub keys: bool,
 }
 
 pub struct Frame<'a> {
@@ -349,7 +351,10 @@ fn draw(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Option
         t.draw(out, &msg, px + 16.0 * u, py + 18.0 * u - t.ascent() * 0.62, theme.primary, 1.0);
     }
 
-    let Some(sel) = fr.sel else { return drawn };
+    let Some(sel) = fr.sel else {
+        overlay_keys(out, &mut drawn, theme, fonts, opt, u);
+        return drawn;
+    };
     let s = sample(fr.truth, &sel);
     let (rx, ry, rw, rh) = (s.rect.0 as f32, s.rect.1 as f32, s.rect.2 as f32, s.rect.3 as f32);
 
@@ -374,14 +379,8 @@ fn draw(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Option
         (bx, by, bw, bh)
     };
     outline(out, bx, by, bw, bh, u.max(1.0), theme.primary, 0.5);
-    let k = (8.0 * u).min(bw / 2.0);
     let t2 = 2.0 * u.max(1.0);
-    for (x, y, dx, dy) in [(bx, by, 1.0, 1.0), (bx + bw, by, -1.0, 1.0), (bx, by + bh, 1.0, -1.0), (bx + bw, by + bh, -1.0, -1.0)] {
-        let x0 = if dx > 0.0 { x - t2 } else { x - k };
-        let y0 = if dy > 0.0 { y - t2 } else { y - k };
-        fill(out, x0, if dy > 0.0 { y - t2 } else { y }, k + t2, t2, theme.primary, 1.0);
-        fill(out, if dx > 0.0 { x - t2 } else { x }, y0, t2, k + t2, theme.primary, 1.0);
-    }
+    corners(out, (bx, by, bw, bh), (8.0 * u).min(bw / 2.0), t2, theme.primary);
     let fig = if sel.is_area() {
         format!("FIG. 02 // {}×{}", s.rect.2, s.rect.3)
     } else {
@@ -394,7 +393,15 @@ fn draw(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Option
     drawn.push(rect(bx, fy, fw, 20.0 * u));
 
     drawn.push(card(out, fr, &s, &sel, (bx, by, bw, bh), theme, fonts, opt));
+    overlay_keys(out, &mut drawn, theme, fonts, opt, u);
     drawn
+}
+
+fn overlay_keys(out: &mut Pixmap, drawn: &mut Vec<Region>, theme: &Theme, fonts: &Fonts, opt: &Options, u: f32) {
+    if opt.keys {
+        let x = (out.width() as f32 - keys_size(&[]).0 * u) / 2.0;
+        drawn.push(keys(out, x, 24.0 * u, "", &[], theme, fonts, opt, u));
+    }
 }
 
 fn vision_name(v: Vision) -> &'static str {
@@ -581,7 +588,7 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
         cy += area_h - gap;
     }
 
-    let foot = "Click picks · drag for an area · scroll resizes · Tab: view as · Alt: copy as · Esc";
+    let foot = "Click picks · drag for an area · Tab: view as · Alt: copy as · ? keys · Esc";
     let ft = body(12.0);
     let foot = ft.fit(foot, inner);
     ft.draw(out, &foot, ix, cy + 10.0 * u, theme.on_surface_variant, 0.85);
@@ -614,4 +621,88 @@ pub fn chip(out: &mut Pixmap, c: [u8; 3], theme: &Theme, fonts: &Fonts, opt: &Op
     let sub = Text { font: &fonts.body, px: 12.0 * u, tracking: 0.0 };
     let line = format!("{} · {}", colour::plain_description(c), colour::hex(c).to_uppercase());
     sub.draw(out, &sub.fit(&line, max), tx, sy + 17.0 * u, theme.on_surface_variant, 1.0);
+}
+
+/// The bracket corners from 68656c6c.com around (x, y, w, h): arms of `k`,
+/// `t` thick, just outside the box.
+fn corners(out: &mut Pixmap, (bx, by, bw, bh): (f32, f32, f32, f32), k: f32, t: f32, c: [u8; 3]) {
+    for (x, y, dx, dy) in [(bx, by, 1.0, 1.0), (bx + bw, by, -1.0, 1.0), (bx, by + bh, 1.0, -1.0), (bx + bw, by + bh, -1.0, -1.0)] {
+        let x0 = if dx > 0.0 { x - t } else { x - k };
+        let y0 = if dy > 0.0 { y - t } else { y - k };
+        fill(out, x0, if dy > 0.0 { y - t } else { y }, k + t, t, c, 1.0);
+        fill(out, if dx > 0.0 { x - t } else { x }, y0, t, k + t, c, 1.0);
+    }
+}
+
+/// Keys of the overlay, for the key reference.
+pub const PICKER_KEYS: &[(&str, &str)] = &[
+    ("Click · Enter", "pick the colour"),
+    ("Drag", "sample an area"),
+    ("Scroll", "resize the sample"),
+    ("Tab", "view as protan, deutan, tritan, grey"),
+    ("Alt", "copy as hex, RGB, HSL or OKLCH"),
+    ("?", "show or hide these keys"),
+    ("Esc · Right click", "cancel"),
+];
+
+const KEYS_W: f32 = 440.0;
+/// Room around the panel for its shadow.
+const KEYS_MARGIN: f32 = 14.0;
+const KEYS_ROW: f32 = 28.0;
+
+/// Logical size of the key reference with `global` rows below the overlay's.
+pub fn keys_size(global: &[(&str, &str)]) -> (f32, f32) {
+    let sections = if global.is_empty() { 1.0 } else { 2.0 };
+    let h = 16.0 + 30.0 + sections * 28.0 + (PICKER_KEYS.len() + global.len()) as f32 * KEYS_ROW + (sections - 1.0) * 10.0 + 12.0;
+    (KEYS_W + 2.0 * KEYS_MARGIN, h + 2.0 * KEYS_MARGIN)
+}
+
+/// The key reference at (x, y), the top left of `keys_size` times `u`:
+/// the overlay's keys, then `global` under `global_title`.
+pub fn keys(out: &mut Pixmap, x: f32, y: f32, global_title: &str, global: &[(&str, &str)], theme: &Theme, fonts: &Fonts, opt: &Options, u: f32) -> Region {
+    let (sw, sh) = keys_size(global);
+    let m = KEYS_MARGIN * u;
+    let (px, py, pw, ph) = (x + m, y + m, sw * u - 2.0 * m, sh * u - 2.0 * m);
+    let rad = opt.radius_scale;
+    let r_panel = 16.0 * u * rad;
+    for i in 1..=6 {
+        let g = i as f32 * 2.0 * u;
+        fill_round(out, px - g, py - g + 4.0 * u, pw + 2.0 * g, ph + 2.0 * g, r_panel + g, [0, 0, 0], 0.035);
+    }
+    fill_round(out, px, py, pw, ph, r_panel, theme.surface, 0.97);
+    stroke_round(out, px, py, pw, ph, r_panel, u.max(1.0), theme.outline, 1.0);
+    corners(out, (px - 4.0 * u, py - 4.0 * u, pw + 8.0 * u, ph + 8.0 * u), 10.0 * u, 2.0 * u.max(1.0), theme.primary);
+
+    let pad = 16.0 * u;
+    let (ix, mut cy) = (px + pad, py + pad);
+    let title = Text { font: &fonts.bold, px: 18.0 * u, tracking: 0.0 };
+    title.draw(out, "huepick keys", ix, cy, theme.on_surface, 1.0);
+    let tag = Text { font: &fonts.label, px: 11.0 * u, tracking: 1.3 * u };
+    let fig = "FIG. 00 // KEYS";
+    tag.draw(out, fig, px + pw - pad - tag.width(fig), cy + 5.0 * u, theme.primary, 0.9);
+    cy += 30.0 * u;
+
+    let section = Text { font: &fonts.bold, px: 14.0 * u, tracking: 0.0 };
+    let key = Text { font: &fonts.bold, px: 12.0 * u, tracking: 0.0 };
+    let desc = Text { font: &fonts.body, px: 13.0 * u, tracking: 0.0 };
+    let key_w = 132.0 * u;
+    let block = |out: &mut Pixmap, cy: &mut f32, name: &str, rows: &[(&str, &str)]| {
+        section.draw(out, name, ix, *cy + 4.0 * u, theme.primary, 1.0);
+        *cy += 28.0 * u;
+        for (k, d) in rows {
+            let kw = key.width(k) + 16.0 * u;
+            fill_round(out, ix, *cy, kw, 22.0 * u, 6.0 * u * rad, theme.primary, 0.16);
+            stroke_round(out, ix, *cy, kw, 22.0 * u, 6.0 * u * rad, u.max(1.0), theme.outline, 1.0);
+            key.draw(out, k, ix + 8.0 * u, *cy + 4.0 * u, theme.on_surface, 1.0);
+            let max = pw - 2.0 * pad - key_w;
+            desc.draw(out, &desc.fit(d, max), ix + key_w, *cy + 3.0 * u, theme.on_surface_variant, 1.0);
+            *cy += KEYS_ROW * u;
+        }
+    };
+    block(out, &mut cy, "While picking", PICKER_KEYS);
+    if !global.is_empty() {
+        cy += 10.0 * u;
+        block(out, &mut cy, global_title, global);
+    }
+    rect(x, y, sw * u, sh * u)
 }

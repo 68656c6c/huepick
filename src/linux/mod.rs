@@ -1,9 +1,11 @@
 mod companion;
+mod keys;
 mod pick;
 
 use std::{path::PathBuf, process::Command};
 
 pub use companion::toggle as companion;
+pub use keys::run as keys;
 pub use pick::run as pick;
 
 pub fn find_font(family: Option<&str>, bold: bool) -> Option<PathBuf> {

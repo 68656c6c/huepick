@@ -28,7 +28,9 @@ pub fn load_ppm(bytes: &[u8]) -> Option<Pixmap> {
         return None;
     }
     let (w, h): (u32, u32) = (fields[1].parse().ok()?, fields[2].parse().ok()?);
-    let rgb = bytes.get(i..i + (w * h * 3) as usize)?;
+    // counted in full: a size from the header can be anything
+    let len = (w as usize).checked_mul(h as usize)?.checked_mul(3)?;
+    let rgb = bytes.get(i..i.checked_add(len)?)?;
     let mut pm = Pixmap::new(w, h)?;
     for (d, s) in pm.data_mut().chunks_exact_mut(4).zip(rgb.chunks_exact(3)) {
         d[..3].copy_from_slice(s);
@@ -90,7 +92,23 @@ pub fn resize(size: u32, grow: bool) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::resize;
+    use super::{load_ppm, resize};
+
+    #[test]
+    fn a_ppm_is_read_as_its_pixels() {
+        let pm = load_ppm(b"P6\n2 1\n255\n\x01\x02\x03\xfa\xfb\xfc").unwrap();
+        assert_eq!(pm.data(), [1, 2, 3, 255, 250, 251, 252, 255]);
+    }
+
+    #[test]
+    fn a_ppm_that_claims_more_than_it_holds_is_refused() {
+        assert!(load_ppm(b"P6\n2 2\n255\n\x01\x02\x03").is_none());
+        // a size whose byte count wraps round 32 bits to one this data covers
+        let mut wrapped = b"P6\n37838 37838\n255\n".to_vec();
+        wrapped.resize(wrapped.len() + 175_436, 0);
+        assert!(load_ppm(&wrapped).is_none());
+        assert!(load_ppm(b"P6 1 1").is_none());
+    }
 
     #[test]
     fn resize_stays_odd_and_round_trips_to_one() {

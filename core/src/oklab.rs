@@ -44,6 +44,11 @@ pub fn rgb_to_oklab(rgb: [u8; 3]) -> [f32; 3] {
 pub fn parse_hex(s: &str) -> Option<[u8; 3]> {
     let h = s.trim().trim_start_matches('#');
     let h = h.strip_prefix("0x").unwrap_or(h);
+    // only digits: a length in bytes says nothing about other characters,
+    // and a sign would pass as part of a number
+    if !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     let full: String = match h.len() {
         3 | 4 => h.chars().take(3).flat_map(|c| [c, c]).collect(),
         6 | 8 => h[..6].to_string(),

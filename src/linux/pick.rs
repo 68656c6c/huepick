@@ -84,8 +84,12 @@ struct App {
     opt: Options,
     hover_size: u32,
     scroll_acc: f64,
-    /// The press closed the key card; its release picks nothing.
-    closing_keys: bool,
+    /// The left press closed the key card or a right press dropped the drag;
+    /// the left release then picks nothing.
+    skip_release: bool,
+    /// A right press with no drag: leave on its release, so the release does
+    /// not reach the window underneath.
+    cancel_on_release: bool,
     exit: bool,
     picked: Option<[u8; 3]>,
 }
@@ -130,7 +134,8 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
         opt: Options { keys: huepick_core::first_time("seen-keys"), ..args.options() },
         hover_size: 1,
         scroll_acc: 0.0,
-        closing_keys: false,
+        skip_release: false,
+        cancel_on_release: false,
         exit: false,
         picked: None,
     };
@@ -382,7 +387,7 @@ impl PointerHandler for App {
                     if self.opt.keys && render::overlay_keys_layout(self.surfs[i].out.width(), u).on_close(pos.0, pos.1) {
                         self.opt.keys = false;
                         self.opt.keys_hover = false;
-                        self.closing_keys = true;
+                        self.skip_release = true;
                         self.redraw_all(qh);
                         continue;
                     }
@@ -391,7 +396,7 @@ impl PointerHandler for App {
                     }
                 }
                 PointerEventKind::Release { button, .. } if button == BTN_LEFT => {
-                    if std::mem::take(&mut self.closing_keys) {
+                    if std::mem::take(&mut self.skip_release) {
                         continue;
                     }
                     if let Some(sel) = &mut self.surfs[i].sel {
@@ -403,8 +408,16 @@ impl PointerHandler for App {
                 PointerEventKind::Press { button, .. } if button == BTN_RIGHT => {
                     // drop a drag in progress, or leave when there is none
                     match &mut self.surfs[i].sel {
-                        Some(sel) if sel.anchor.is_some() => sel.anchor = None,
-                        _ => self.exit = true,
+                        Some(sel) if sel.anchor.is_some() => {
+                            sel.anchor = None;
+                            self.skip_release = true;
+                        }
+                        _ => self.cancel_on_release = true,
+                    }
+                }
+                PointerEventKind::Release { button, .. } if button == BTN_RIGHT => {
+                    if self.cancel_on_release {
+                        self.exit = true;
                     }
                 }
                 PointerEventKind::Axis { vertical, .. } => {

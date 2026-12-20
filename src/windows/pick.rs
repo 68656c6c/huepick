@@ -26,7 +26,7 @@ use windows_sys::Win32::{
             CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, MSG,
             PostQuitMessage, SW_SHOW, SetCursor, SetForegroundWindow, ShowWindow, TranslateMessage, WM_CLOSE,
             WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-            WM_PAINT, WM_RBUTTONDOWN, WM_SETCURSOR, WM_CHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_CHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
         },
     },
 };
@@ -69,8 +69,12 @@ struct State {
     wheel: i32,
     active: Option<usize>,
     dragging: bool,
-    /// The press closed the key card; its release picks nothing.
-    closing_keys: bool,
+    /// The left press closed the key card or a right press dropped the drag;
+    /// the left release then picks nothing.
+    skip_release: bool,
+    /// A right press with no drag: leave on its release, so the release does
+    /// not reach the window underneath.
+    cancel_on_release: bool,
     picked: Option<[u8; 3]>,
 }
 
@@ -150,7 +154,7 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
         });
     }
 
-    let mut st = State { wins, theme, fonts, opt, hover_size: 1, wheel: 0, active: None, dragging: false, closing_keys: false, picked: None };
+    let mut st = State { wins, theme, fonts, opt, hover_size: 1, wheel: 0, active: None, dragging: false, skip_release: false, cancel_on_release: false, picked: None };
     // no motion arrives until the pointer moves, so start where it is
     let mut p = POINT { x: 0, y: 0 };
     if unsafe { GetCursorPos(&mut p) } != 0 {
@@ -241,7 +245,7 @@ impl State {
                 if self.opt.keys && render::overlay_keys_layout(self.wins[i].out.width(), self.wins[i].u).on_close(p.0, p.1) {
                     self.opt.keys = false;
                     self.opt.keys_hover = false;
-                    self.closing_keys = true;
+                    self.skip_release = true;
                     for j in 0..self.wins.len() {
                         self.invalidate(j);
                     }
@@ -256,15 +260,15 @@ impl State {
                 Some(0)
             }
             WM_LBUTTONUP => {
-                if std::mem::take(&mut self.closing_keys) {
+                self.dragging = false;
+                unsafe { ReleaseCapture() };
+                if std::mem::take(&mut self.skip_release) {
                     return Some(0);
                 }
                 let p = point(lp);
                 if let Some(sel) = &mut self.wins[i].sel {
                     sel.cursor = p;
                 }
-                self.dragging = false;
-                unsafe { ReleaseCapture() };
                 self.finish(i);
                 Some(0)
             }
@@ -274,10 +278,16 @@ impl State {
                     Some(sel) if sel.anchor.is_some() => {
                         sel.anchor = None;
                         self.dragging = false;
-                        unsafe { ReleaseCapture() };
+                        self.skip_release = true;
                         self.invalidate(i);
                     }
-                    _ => unsafe { PostQuitMessage(0) },
+                    _ => self.cancel_on_release = true,
+                }
+                Some(0)
+            }
+            WM_RBUTTONUP => {
+                if self.cancel_on_release {
+                    unsafe { PostQuitMessage(0) };
                 }
                 Some(0)
             }

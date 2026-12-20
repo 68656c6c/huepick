@@ -223,6 +223,8 @@ pub struct Options {
     pub copy: CopyFormat,
     /// The key reference is up, over the overlay.
     pub keys: bool,
+    /// The pointer is on the key reference's close button.
+    pub keys_hover: bool,
 }
 
 pub struct Frame<'a> {
@@ -400,7 +402,7 @@ fn draw(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Option
 fn overlay_keys(out: &mut Pixmap, drawn: &mut Vec<Region>, theme: &Theme, fonts: &Fonts, opt: &Options, u: f32) {
     if opt.keys {
         let (x, y) = overlay_keys_at(out.width(), u);
-        drawn.push(keys(out, x, y, None, "? · Esc · × hides it", theme, fonts, opt, u).bounds);
+        drawn.push(keys(out, x, y, None, opt.keys_hover, theme, fonts, opt, u).bounds);
     }
 }
 
@@ -670,15 +672,19 @@ pub const PICKER_KEYS: &[KeyGroup<'static>] = &[
     },
 ];
 
-const KEYS_W: f32 = 460.0;
+const KEYS_W: f32 = 440.0;
 /// Room around the panel for its shadow and corners.
 const KEYS_MARGIN: f32 = 14.0;
-const KEYS_PAD: f32 = 18.0;
-const KEYS_HEAD: f32 = 54.0;
-const KEYS_GROUP_HEAD: f32 = 42.0;
-const KEYS_ROW: f32 = 28.0;
-const KEYS_GAP: f32 = 12.0;
-const KEYS_FOOT: f32 = 28.0;
+const KEYS_PAD: f32 = 20.0;
+/// The tag and the close button.
+const KEYS_HEAD: f32 = 30.0;
+/// Heading and note of a group.
+const KEYS_GROUP_HEAD: f32 = 46.0;
+const KEYS_ROW: f32 = 34.0;
+const KEYS_CHIP: f32 = 24.0;
+/// Between groups, with the divider in the middle.
+const KEYS_GAP: f32 = 24.0;
+const KEYS_CLOSE_R: f32 = 13.0;
 
 /// Where the key reference was drawn, in buffer pixels.
 #[derive(Clone, Copy, Debug)]
@@ -690,15 +696,9 @@ pub struct KeysLayout {
 
 impl KeysLayout {
     pub fn on_close(&self, x: f32, y: f32) -> bool {
-        inside(self.close, x, y)
+        let r = self.close;
+        x >= r.0 as f32 && y >= r.1 as f32 && x < (r.0 + r.2) as f32 && y < (r.1 + r.3) as f32
     }
-    pub fn on_card(&self, x: f32, y: f32) -> bool {
-        inside(self.bounds, x, y)
-    }
-}
-
-fn inside(r: Region, x: f32, y: f32) -> bool {
-    x >= r.0 as f32 && y >= r.1 as f32 && x < (r.0 + r.2) as f32 && y < (r.1 + r.3) as f32
 }
 
 fn key_groups<'a>(extra: Option<&'a KeyGroup<'a>>) -> impl Iterator<Item = &'a KeyGroup<'a>> {
@@ -712,17 +712,16 @@ pub fn keys_size(extra: Option<&KeyGroup>) -> (f32, f32) {
     let rows: usize = groups.iter().map(|g| g.rows.len()).sum();
     let h = 2.0 * KEYS_PAD
         + KEYS_HEAD
-        + groups.len() as f32 * KEYS_GROUP_HEAD
+        + groups.len() as f32 * (KEYS_GROUP_HEAD + KEYS_GAP)
         + rows as f32 * KEYS_ROW
-        + (groups.len() - 1) as f32 * KEYS_GAP
-        + KEYS_FOOT;
+        - (KEYS_ROW - KEYS_CHIP);
     (KEYS_W + 2.0 * KEYS_MARGIN, h + 2.0 * KEYS_MARGIN)
 }
 
-/// The key reference at (x, y), the top left of `keys_size` times `u`, with
-/// `foot` as the hint at the bottom.
+/// The key reference at (x, y), the top left of `keys_size` times `u`;
+/// `hover` lights the close button.
 #[allow(clippy::too_many_arguments)]
-pub fn keys(out: &mut Pixmap, x: f32, y: f32, extra: Option<&KeyGroup>, foot: &str, theme: &Theme, fonts: &Fonts, opt: &Options, u: f32) -> KeysLayout {
+pub fn keys(out: &mut Pixmap, x: f32, y: f32, extra: Option<&KeyGroup>, hover: bool, theme: &Theme, fonts: &Fonts, opt: &Options, u: f32) -> KeysLayout {
     let (sw, sh) = keys_size(extra);
     let m = KEYS_MARGIN * u;
     let (px, py, pw, ph) = (x + m, y + m, sw * u - 2.0 * m, sh * u - 2.0 * m);
@@ -732,7 +731,7 @@ pub fn keys(out: &mut Pixmap, x: f32, y: f32, extra: Option<&KeyGroup>, foot: &s
         let g = i as f32 * 2.0 * u;
         fill_round(out, px - g, py - g + 4.0 * u, pw + 2.0 * g, ph + 2.0 * g, r_panel + g, [0, 0, 0], 0.035);
     }
-    fill_round(out, px, py, pw, ph, r_panel, theme.surface, 0.97);
+    fill_round(out, px, py, pw, ph, r_panel, theme.surface, 1.0);
     stroke_round(out, px, py, pw, ph, r_panel, u.max(1.0), theme.outline, 1.0);
     corners(out, (px - 4.0 * u, py - 4.0 * u, pw + 8.0 * u, ph + 8.0 * u), 10.0 * u, 2.0 * u.max(1.0), theme.primary);
 
@@ -740,52 +739,46 @@ pub fn keys(out: &mut Pixmap, x: f32, y: f32, extra: Option<&KeyGroup>, foot: &s
     let (ix, mut cy) = (px + pad, py + pad);
     let inner = pw - 2.0 * pad;
 
-    // header: title, figure tag, close button
-    let title = Text { font: &fonts.bold, px: 20.0 * u, tracking: 0.0 };
-    title.draw(out, "huepick keys", ix, cy, theme.on_surface, 1.0);
-    let cr = 13.0 * u;
-    let (ccx, ccy) = (px + pw - pad - cr, cy + cr - 1.0 * u);
-    fill_round(out, ccx - cr, ccy - cr, 2.0 * cr, 2.0 * cr, cr, theme.primary, 0.16);
-    stroke_round(out, ccx - cr, ccy - cr, 2.0 * cr, 2.0 * cr, cr, u.max(1.0), theme.outline, 1.0);
+    let tag = Text { font: &fonts.label, px: 11.0 * u, tracking: 1.3 * u };
+    tag.draw(out, "FIG. 00 // KEYS", ix, cy + 7.0 * u, theme.primary, 0.9);
+    let close = keys_close(x, y, u);
+    let cr = KEYS_CLOSE_R * u;
+    let (ccx, ccy) = (close.0 as f32 + 2.0 + cr, close.1 as f32 + 2.0 + cr);
+    let (fill_a, cross) = if hover { (1.0, theme.on_primary) } else { (0.16, theme.on_surface) };
+    fill_round(out, ccx - cr, ccy - cr, 2.0 * cr, 2.0 * cr, cr, theme.primary, fill_a);
+    if !hover {
+        stroke_round(out, ccx - cr, ccy - cr, 2.0 * cr, 2.0 * cr, cr, u.max(1.0), theme.outline, 1.0);
+    }
     let arm = 4.5 * u;
     let lw = 1.6 * u.max(1.0);
-    line(out, ccx - arm, ccy - arm, ccx + arm, ccy + arm, lw, theme.on_surface, 1.0);
-    line(out, ccx - arm, ccy + arm, ccx + arm, ccy - arm, lw, theme.on_surface, 1.0);
-    let tag = Text { font: &fonts.label, px: 11.0 * u, tracking: 1.3 * u };
-    let fig = "FIG. 00 // KEYS";
-    tag.draw(out, fig, ccx - cr - 12.0 * u - tag.width(fig), cy + 7.0 * u, theme.primary, 0.9);
-    let sub = Text { font: &fonts.body, px: 13.0 * u, tracking: 0.0 };
-    sub.draw(out, &sub.fit("Names a colour and shows it to colour-blind eyes.", inner), ix, cy + 28.0 * u, theme.on_surface_variant, 1.0);
+    line(out, ccx - arm, ccy - arm, ccx + arm, ccy + arm, lw, cross, 1.0);
+    line(out, ccx - arm, ccy + arm, ccx + arm, ccy - arm, lw, cross, 1.0);
     cy += KEYS_HEAD * u;
 
-    let section = Text { font: &fonts.bold, px: 14.0 * u, tracking: 0.0 };
-    let note = Text { font: &fonts.body, px: 12.0 * u, tracking: 0.0 };
-    let key = Text { font: &fonts.bold, px: 12.0 * u, tracking: 0.0 };
-    let desc = Text { font: &fonts.body, px: 13.0 * u, tracking: 0.0 };
+    let section = Text { font: &fonts.bold, px: 15.0 * u, tracking: 0.0 };
+    let note = Text { font: &fonts.body, px: 12.5 * u, tracking: 0.0 };
+    let key = Text { font: &fonts.bold, px: 12.5 * u, tracking: 0.0 };
+    let desc = Text { font: &fonts.body, px: 13.5 * u, tracking: 0.0 };
     let key_w = 150.0 * u;
-    for (n, g) in key_groups(extra).enumerate() {
-        if n > 0 {
-            cy += KEYS_GAP * u;
-        }
-        let gh = KEYS_GROUP_HEAD * u + g.rows.len() as f32 * KEYS_ROW * u;
-        fill_round(out, ix - 8.0 * u, cy - 6.0 * u, inner + 16.0 * u, gh + 2.0 * u, 12.0 * u * rad, theme.primary, 0.05);
-        stroke_round(out, ix - 8.0 * u, cy - 6.0 * u, inner + 16.0 * u, gh + 2.0 * u, 12.0 * u * rad, u.max(1.0), theme.outline, 1.0);
-        section.draw(out, g.title, ix + 4.0 * u, cy + 2.0 * u, theme.primary, 1.0);
-        note.draw(out, &note.fit(g.note, inner - 8.0 * u), ix + 4.0 * u, cy + 20.0 * u, theme.on_surface_variant, 0.85);
+    for g in key_groups(extra) {
+        // a hairline divider in the middle of the gap above every group
+        cy += KEYS_GAP * u / 2.0;
+        fill(out, ix, cy, inner, u.max(1.0), theme.outline, 1.0);
+        cy += KEYS_GAP * u / 2.0;
+        section.draw(out, g.title, ix, cy, theme.primary, 1.0);
+        note.draw(out, &note.fit(g.note, inner), ix, cy + 21.0 * u, theme.on_surface_variant, 0.9);
         cy += KEYS_GROUP_HEAD * u;
         for (k, d) in g.rows {
-            let kw = key.width(k) + 16.0 * u;
-            fill_round(out, ix + 4.0 * u, cy, kw, 22.0 * u, 6.0 * u * rad, theme.primary, 0.16);
-            stroke_round(out, ix + 4.0 * u, cy, kw, 22.0 * u, 6.0 * u * rad, u.max(1.0), theme.outline, 1.0);
-            key.draw(out, k, ix + 12.0 * u, cy + 4.0 * u, theme.on_surface, 1.0);
-            desc.draw(out, &desc.fit(d, inner - key_w), ix + key_w, cy + 3.0 * u, theme.on_surface, 1.0);
+            let kw = key.width(k) + 20.0 * u;
+            fill_round(out, ix, cy, kw, KEYS_CHIP * u, 6.0 * u * rad, theme.primary, 0.16);
+            stroke_round(out, ix, cy, kw, KEYS_CHIP * u, 6.0 * u * rad, u.max(1.0), theme.outline, 1.0);
+            key.draw(out, k, ix + 10.0 * u, cy + 4.5 * u, theme.on_surface, 1.0);
+            desc.draw(out, &desc.fit(d, inner - key_w), ix + key_w, cy + 3.5 * u, theme.on_surface, 1.0);
             cy += KEYS_ROW * u;
         }
     }
-    let ft = Text { font: &fonts.body, px: 12.0 * u, tracking: 0.0 };
-    ft.draw(out, &ft.fit(foot, inner), ix, py + ph - pad - 14.0 * u, theme.on_surface_variant, 0.85);
 
-    KeysLayout { bounds: rect(x, y, sw * u, sh * u), close: keys_close(x, y, u) }
+    KeysLayout { bounds: rect(x, y, sw * u, sh * u), close }
 }
 
 /// Where the overlay puts the key reference on a frame `width` wide.
@@ -803,8 +796,8 @@ fn overlay_keys_at(width: u32, u: f32) -> (f32, f32) {
 fn keys_close(x: f32, y: f32, u: f32) -> Region {
     let (sw, _) = keys_size(None);
     let m = KEYS_MARGIN * u;
-    let cr = 13.0 * u;
+    let cr = KEYS_CLOSE_R * u;
     let ccx = x + sw * u - m - KEYS_PAD * u - cr;
-    let ccy = y + m + KEYS_PAD * u + cr - 1.0 * u;
+    let ccy = y + m + KEYS_PAD * u + cr - 3.0 * u;
     rect(ccx - cr, ccy - cr, 2.0 * cr, 2.0 * cr)
 }

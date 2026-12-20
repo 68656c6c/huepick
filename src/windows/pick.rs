@@ -220,13 +220,22 @@ impl State {
                 Some(0)
             }
             WM_MOUSEMOVE => {
-                self.hover(i, point(lp));
+                let p = point(lp);
+                let hover = self.opt.keys && render::overlay_keys_layout(self.wins[i].out.width(), self.wins[i].u).on_close(p.0, p.1);
+                if hover != self.opt.keys_hover {
+                    self.opt.keys_hover = hover;
+                    for j in 0..self.wins.len() {
+                        self.invalidate(j);
+                    }
+                }
+                self.hover(i, p);
                 Some(0)
             }
             WM_LBUTTONDOWN => {
                 let p = point(lp);
                 if self.opt.keys && render::overlay_keys_layout(self.wins[i].out.width(), self.wins[i].u).on_close(p.0, p.1) {
                     self.opt.keys = false;
+                    self.opt.keys_hover = false;
                     self.closing_keys = true;
                     for j in 0..self.wins.len() {
                         self.invalidate(j);

@@ -66,6 +66,7 @@ struct App {
     /// Where the pointer went down on the card, while dragging.
     grab: Option<(f64, f64)>,
     close: Region,
+    hover: bool,
     exit: bool,
 }
 
@@ -105,6 +106,7 @@ pub fn run(args: &Args) -> Result<(), String> {
         at: None,
         grab: None,
         close: (0, 0, 0, 0),
+        hover: false,
         exit: false,
     };
     while !app.exit {
@@ -122,7 +124,7 @@ impl App {
         let s = self.scale;
         let (w, h) = ((lw.ceil() as i32) * s, (lh.ceil() as i32) * s);
         let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
-        self.close = render::keys(&mut pm, 0.0, 0.0, Some(&GLOBAL), "Drag to move · Esc or × closes", &self.theme, &self.fonts, &self.opt, s as f32).close;
+        self.close = render::keys(&mut pm, 0.0, 0.0, Some(&GLOBAL), self.hover, &self.theme, &self.fonts, &self.opt, s as f32).close;
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
         for (d, src) in canvas.chunks_exact_mut(4).zip(pm.data().chunks_exact(4)) {
             d[0] = src[2];
@@ -135,6 +137,19 @@ impl App {
         surface.damage_buffer(0, 0, w, h);
         if buffer.attach_to(surface).is_ok() {
             self.layer.commit();
+        }
+    }
+
+    fn on_close(&self, (x, y): (f64, f64)) -> bool {
+        let s = self.scale as f64;
+        let (x, y, c) = ((x * s) as i32, (y * s) as i32, self.close);
+        x >= c.0 && y >= c.1 && x < c.0 + c.2 && y < c.1 + c.3
+    }
+
+    fn set_hover(&mut self, hover: bool) {
+        if hover != self.hover {
+            self.hover = hover;
+            self.draw();
         }
     }
 
@@ -236,10 +251,7 @@ impl PointerHandler for App {
         for e in events {
             match e.kind {
                 PointerEventKind::Press { button: BTN_LEFT, .. } => {
-                    let s = self.scale as f64;
-                    let (x, y) = ((e.position.0 * s) as i32, (e.position.1 * s) as i32);
-                    let c = self.close;
-                    if x >= c.0 && y >= c.1 && x < c.0 + c.2 && y < c.1 + c.3 {
+                    if self.on_close(e.position) {
                         self.exit = true;
                         return;
                     }
@@ -249,8 +261,12 @@ impl PointerHandler for App {
                 PointerEventKind::Motion { .. } => {
                     if let Some(g) = self.grab {
                         self.drag(e.position.0 - g.0, e.position.1 - g.1);
+                    } else {
+                        self.set_hover(self.on_close(e.position));
                     }
                 }
+                PointerEventKind::Enter { .. } => self.set_hover(self.on_close(e.position)),
+                PointerEventKind::Leave { .. } => self.set_hover(false),
                 _ => {}
             }
         }

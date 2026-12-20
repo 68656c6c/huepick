@@ -73,7 +73,7 @@ pub struct Args {
 
 impl Args {
     pub fn options(&self) -> render::Options {
-        render::Options { list: self.list, severity: self.severity, vision: self.vision, radius_scale: self.radius_scale, copy: self.copy, keys: false }
+        render::Options { list: self.list, severity: self.severity, vision: self.vision, radius_scale: self.radius_scale, copy: self.copy, keys: false, keys_hover: false }
     }
 }
 
@@ -226,6 +226,6 @@ fn keycard_demo(args: &Args) -> Result<(), String> {
     let (theme, fonts) = theme_and_fonts(args);
     let (w, h) = render::keys_size(Some(&platform::KEYS));
     let mut out = Pixmap::new((w * 2.0).ceil() as u32, (h * 2.0).ceil() as u32).unwrap();
-    render::keys(&mut out, 0.0, 0.0, Some(&platform::KEYS), "Drag to move · Esc or × closes", &theme, &fonts, &args.options(), 2.0);
+    render::keys(&mut out, 0.0, 0.0, Some(&platform::KEYS), false, &theme, &fonts, &args.options(), 2.0);
     out.save_png(out_path).map_err(|e| e.to_string())
 }

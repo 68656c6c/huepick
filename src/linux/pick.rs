@@ -365,6 +365,11 @@ impl PointerHandler for App {
                     self.surfs[i].sel = None;
                 }
                 PointerEventKind::Motion { .. } => {
+                    let hover = self.opt.keys && render::overlay_keys_layout(self.surfs[i].out.width(), u).on_close(pos.0, pos.1);
+                    if hover != self.opt.keys_hover {
+                        self.opt.keys_hover = hover;
+                        self.redraw_all(qh);
+                    }
                     let hs = self.hover_size;
                     let sel = self.surfs[i].sel.get_or_insert(Selection { cursor: pos, anchor: None, hover_size: hs });
                     sel.cursor = pos;
@@ -372,6 +377,7 @@ impl PointerHandler for App {
                 PointerEventKind::Press { button, .. } if button == BTN_LEFT => {
                     if self.opt.keys && render::overlay_keys_layout(self.surfs[i].out.width(), u).on_close(pos.0, pos.1) {
                         self.opt.keys = false;
+                        self.opt.keys_hover = false;
                         self.closing_keys = true;
                         self.redraw_all(qh);
                         continue;

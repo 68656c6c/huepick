@@ -16,14 +16,14 @@ use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
     Graphics::Gdi::{
         AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, GetDC,
-        MONITOR_DEFAULTTONEAREST, MonitorFromPoint, SelectObject,
+        HDC, MONITOR_DEFAULTTONEAREST, MonitorFromPoint, SelectObject,
     },
     UI::{
-        Input::KeyboardAndMouse::VK_ESCAPE,
+        Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE},
         WindowsAndMessaging::{
             CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, GetWindowRect, HTCAPTION, HTCLIENT,
             MSG, PostQuitMessage, SW_SHOW, SetForegroundWindow, ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow,
-            WM_CLOSE, WM_KEYDOWN, WM_LBUTTONUP, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+            WM_CLOSE, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
             WS_EX_TOPMOST, WS_POPUP,
         },
     },
@@ -34,10 +34,15 @@ use crate::Args;
 
 const CLASS: &str = "huepick-keys";
 const VK_Q: u16 = 0x51;
+// in UI::Controls, a feature this needs nothing else from
+const WM_MOUSELEAVE: u32 = 0x2a3;
 
 thread_local! {
     /// The close button, in window pixels.
     static CLOSE: Cell<Region> = const { Cell::new((0, 0, 0, 0)) };
+    /// Memory DCs of the plain and the lit card, and their size.
+    static CARDS: Cell<([HDC; 2], SIZE)> = const { Cell::new(([null_mut(); 2], SIZE { cx: 0, cy: 0 })) };
+    static HOVER: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn run(args: &Args) -> Result<(), String> {
@@ -51,9 +56,15 @@ pub fn run(args: &Args) -> Result<(), String> {
     let u = capture::scale_of(mon);
     let (lw, lh) = render::keys_size(Some(&tray::HOTKEYS));
     let (w, h) = ((lw * u).ceil() as u32, (lh * u).ceil() as u32);
-    let mut pm = Pixmap::new(w, h).ok_or("empty card")?;
-    let layout = render::keys(&mut pm, 0.0, 0.0, Some(&tray::HOTKEYS), "Drag to move · Esc or × closes", &theme, &fonts, &args.options(), u);
-    CLOSE.set(layout.close);
+    let opt = args.options();
+    // drawn once plain and once with the close button lit; hovering swaps them
+    let mut cards = Vec::new();
+    for hover in [false, true] {
+        let mut pm = Pixmap::new(w, h).ok_or("empty card")?;
+        let layout = render::keys(&mut pm, 0.0, 0.0, Some(&tray::HOTKEYS), hover, &theme, &fonts, &opt, u);
+        CLOSE.set(layout.close);
+        cards.push(pm);
+    }
 
     let class = wide(CLASS);
     register_class(&class, Some(wndproc));
@@ -78,15 +89,20 @@ pub fn run(args: &Args) -> Result<(), String> {
     }
     unsafe {
         let screen = GetDC(null_mut());
-        let mem = CreateCompatibleDC(screen);
         let bmi = bitmap_info(w, h);
-        let mut bits = null_mut();
-        let dib = CreateDIBSection(mem, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-        if dib.is_null() || bits.is_null() {
-            return Err("cannot allocate the keys card".into());
+        let mut mems = [null_mut(); 2];
+        for (mem, pm) in mems.iter_mut().zip(&cards) {
+            *mem = CreateCompatibleDC(screen);
+            let mut bits = null_mut();
+            let dib = CreateDIBSection(*mem, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            if dib.is_null() || bits.is_null() {
+                return Err("cannot allocate the keys card".into());
+            }
+            SelectObject(*mem, dib);
+            to_bgra(pm.data(), std::slice::from_raw_parts_mut(bits as *mut u8, (w * h * 4) as usize));
         }
-        SelectObject(mem, dib);
-        to_bgra(pm.data(), std::slice::from_raw_parts_mut(bits as *mut u8, (w * h * 4) as usize));
+        CARDS.set((mems, SIZE { cx: w as i32, cy: h as i32 }));
+        let mem = mems[0];
         let dst = POINT { x: r.left + (r.right - r.left - w as i32) / 2, y: r.top + (r.bottom - r.top - h as i32) / 2 };
         let size = SIZE { cx: w as i32, cy: h as i32 };
         let src = POINT { x: 0, y: 0 };
@@ -116,6 +132,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             (if on_close { HTCLIENT } else { HTCAPTION }) as LRESULT
         }
         WM_NCLBUTTONDBLCLK => 0,
+        // only the close button is client area
+        WM_MOUSEMOVE => {
+            if !HOVER.get() {
+                let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                unsafe { TrackMouseEvent(&mut t) };
+                show(hwnd, true);
+            }
+            0
+        }
+        WM_MOUSELEAVE => {
+            show(hwnd, false);
+            0
+        }
         WM_LBUTTONUP | WM_CLOSE => {
             unsafe { PostQuitMessage(0) };
             0
@@ -126,4 +155,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
+}
+
+/// Puts up the plain or the lit card where the window is now.
+fn show(hwnd: HWND, hover: bool) {
+    HOVER.set(hover);
+    let (mems, size) = CARDS.get();
+    let src = POINT { x: 0, y: 0 };
+    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+    unsafe { UpdateLayeredWindow(hwnd, null_mut(), null(), &size, mems[hover as usize], &src, 0, &blend, ULW_ALPHA) };
 }

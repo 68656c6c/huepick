@@ -59,6 +59,8 @@ const OFFSET: i32 = 20;
 /// While the pointer rests, the colour under it is read again this often, for
 /// content that changes on its own.
 const REFRESH: Duration = Duration::from_millis(750);
+/// Give up when no pointer position has arrived by then.
+const NO_POINTER: Duration = Duration::from_secs(5);
 
 struct Out {
     output: wl_output::WlOutput,
@@ -228,6 +230,7 @@ fn run(args: &Args) -> Result<(), String> {
         return Err("no outputs".into());
     }
     eprintln!("huepick: companion on {} output(s); run it again to stop", app.outs.len());
+    let started = Instant::now();
 
     while !app.exit {
         queue.flush().map_err(|e| e.to_string())?;
@@ -248,6 +251,9 @@ fn run(args: &Args) -> Result<(), String> {
         }
         if app.last_read.elapsed() >= REFRESH {
             app.capture(&qh);
+        }
+        if app.pos.is_none() && app.colour.is_none() && started.elapsed() >= NO_POINTER {
+            return Err("the compositor never reported where the pointer is, so companion mode cannot work here".into());
         }
         for i in 0..app.outs.len() {
             if app.outs[i].cur.due.is_none_or(|d| d <= Instant::now()) {

@@ -14,10 +14,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       # cargo test runs in the build
-      - run: nix build -L .#huepick
+      - run: nix build -L .#huepick -o result
       - run: nix build -L .#checks.x86_64-linux.preview -o preview
       - run: nix shell nixpkgs#luau -c sh -c 'for f in plugin/huepick/*.luau; do luau-compile --null "$f" > /dev/null || exit 1; done'
       - run: cat preview/describe.json
+      # the binary on its own, to try on a host before it is packaged there
+      - run: mkdir bin && cp -L result/bin/.huepick-wrapped bin/huepick
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: huepick-x86_64-linux
+          path: bin/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: preview

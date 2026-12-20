@@ -2,7 +2,10 @@ use std::{fs, path::PathBuf};
 
 use ab_glyph::{FontArc, FontVec, VariableFont};
 
-use crate::colour::parse_hex;
+use crate::{
+    colour::parse_hex,
+    render::{Cache, Face},
+};
 
 static DEPARTURE: &[u8] = include_bytes!("../assets/DepartureMono-Regular.otf");
 /// The default body font: drawn for low vision, with letters that are hard to mistake.
@@ -104,9 +107,11 @@ impl Theme {
 
 pub struct Fonts {
     /// Departure Mono, for the figure tag on the sample
-    pub label: FontArc,
-    pub body: FontArc,
-    pub bold: FontArc,
+    pub label: Face,
+    pub body: Face,
+    pub bold: Face,
+    /// Drawings made with these fonts, kept between frames.
+    pub(crate) cache: Cache,
 }
 
 /// Finds the file of a font family at regular or bold weight.
@@ -132,6 +137,6 @@ impl Fonts {
         let embedded = |weight: f32| at_weight(ATKINSON.to_vec(), weight).expect("embedded font");
         let body = found(false, 400.0).unwrap_or_else(|| embedded(400.0));
         let bold = found(true, 650.0).unwrap_or_else(|| embedded(650.0));
-        Fonts { label, body, bold }
+        Fonts { label: Face::new(label), body: Face::new(body), bold: Face::new(bold), cache: Cache::default() }
     }
 }

@@ -1,21 +1,24 @@
 use std::{fs, path::PathBuf, process::Command};
 
-use ab_glyph::FontArc;
+use ab_glyph::{FontArc, FontVec, VariableFont};
 
 use crate::colour::parse_hex;
 
 static DEPARTURE: &[u8] = include_bytes!("../assets/DepartureMono-Regular.otf");
 
-/// Colours by Material role, as noctalia's template writes them. The defaults
-/// are a dark red palette for when no template output exists yet.
+/// Colours by noctalia's Material roles, as its template writes them. The
+/// defaults stand in until the template has run once.
 #[derive(Clone)]
 pub struct Theme {
+    /// Dims the screen around the sample (noctalia's surface)
     pub background: [u8; 3],
+    /// Panel and card fill (surface_container)
     pub surface: [u8; 3],
     pub on_surface: [u8; 3],
     pub on_surface_variant: [u8; 3],
     pub primary: [u8; 3],
     pub on_primary: [u8; 3],
+    /// Borders (outline_variant)
     pub outline: [u8; 3],
     pub font_family: Option<String>,
 }
@@ -23,13 +26,13 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         Theme {
-            background: [0x05, 0x02, 0x03],
-            surface: [0x08, 0x03, 0x04],
-            on_surface: [0xe9, 0xd9, 0xc9],
-            on_surface_variant: [0x9c, 0x7c, 0x76],
-            primary: [0xe0, 0x41, 0x3f],
-            on_primary: [0x05, 0x02, 0x03],
-            outline: [0x7d, 0x24, 0x26],
+            background: [0x14, 0x12, 0x18],
+            surface: [0x21, 0x1f, 0x26],
+            on_surface: [0xe6, 0xe0, 0xe9],
+            on_surface_variant: [0xca, 0xc4, 0xd0],
+            primary: [0xd0, 0xbc, 0xff],
+            on_primary: [0x38, 0x1e, 0x72],
+            outline: [0x49, 0x45, 0x4f],
             font_family: None,
         }
     }
@@ -53,8 +56,8 @@ impl Theme {
         for line in text.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             let (k, v) = (k.trim(), v.trim().trim_matches('"'));
-            if k == "font" && font.is_none() {
-                if !v.is_empty() {
+            if k == "font" {
+                if font.is_none() && !v.is_empty() {
                     t.font_family = Some(v.to_string());
                 }
                 continue;
@@ -76,20 +79,33 @@ impl Theme {
 }
 
 pub struct Fonts {
+    /// Departure Mono, for the figure tag on the sample
     pub label: FontArc,
     pub body: FontArc,
+    pub bold: FontArc,
+}
+
+fn fc_match(pattern: &str) -> Option<PathBuf> {
+    let out = Command::new("fc-match").args(["-f", "%{file}", pattern]).output().ok()?;
+    let path = String::from_utf8(out.stdout).ok()?;
+    (!path.trim().is_empty()).then(|| PathBuf::from(path.trim()))
+}
+
+/// A font file at a weight: variable fonts get their wght axis set.
+fn load(path: &PathBuf, weight: f32) -> Option<FontArc> {
+    let mut f = FontVec::try_from_vec(fs::read(path).ok()?).ok()?;
+    f.set_variation(b"wght", weight);
+    Some(FontArc::new(f))
 }
 
 impl Fonts {
     pub fn load(family: Option<&str>) -> Fonts {
         let label = FontArc::try_from_slice(DEPARTURE).expect("embedded font");
-        let body = family
-            .and_then(|f| {
-                let out = Command::new("fc-match").args(["-f", "%{file}", f]).output().ok()?;
-                let path = String::from_utf8(out.stdout).ok()?;
-                FontArc::try_from_vec(fs::read(path.trim()).ok()?).ok()
-            })
-            .unwrap_or_else(|| label.clone());
-        Fonts { label, body }
+        let family = family.unwrap_or("sans-serif");
+        let body = fc_match(family).and_then(|p| load(&p, 400.0));
+        let bold = fc_match(&format!("{family}:weight=200")).and_then(|p| load(&p, 650.0));
+        let body = body.unwrap_or_else(|| label.clone());
+        let bold = bold.unwrap_or_else(|| body.clone());
+        Fonts { label, body, bold }
     }
 }

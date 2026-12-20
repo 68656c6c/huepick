@@ -115,7 +115,7 @@ pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
         keyboard: None,
         theme,
         fonts,
-        opt: Options { list: args.list, severity: args.severity, vision: args.vision },
+        opt: Options { list: args.list, severity: args.severity, vision: args.vision, radius_scale: args.radius_scale },
         hover_size: 1,
         exit: false,
         picked: None,

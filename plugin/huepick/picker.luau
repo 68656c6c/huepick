@@ -107,6 +107,10 @@ function picker.runPicker(onResult)
     end
 
     local argv = "huepick --list " .. (noctalia.getConfig("name-list") or "full") .. " --severity " .. picker.severity()
+    local radius = tonumber(noctalia.getSetting("shell.corner_radius_scale"))
+    if radius ~= nil then
+      argv = argv .. string.format(" --radius-scale %.2f", radius)
+    end
     local font = noctalia.getSetting("shell.font_family")
     if type(font) == "string" and font ~= "" then
       argv = argv .. " --font '" .. font:gsub("'", "'\\''") .. "'"

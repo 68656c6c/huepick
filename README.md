@@ -7,14 +7,16 @@ can't trust your own eyes to tell them apart.
 - Freezes the screen, then follows the pointer with a sample square. Drag to
   sample a rectangle instead: you get its average and its three most common
   colours.
-- A card hugs the sample: the nearest of about 32,000 colour names
+- A noctalia-style card hugs the sample: the nearest of about 32,000 colour names
   ([meodai/color-names](https://github.com/meodai/color-names)), a plain
   description ("dark blue"), HEX, RGB, HSL and OKLCH, a zoomed loupe, and the
   colour as protan, deutan and tritan eyes and greyscale see it, each named.
 - Tab cycles the whole frozen screen through those simulations, so you can see
   what others see, or which colours collapse together for you.
 - Colours come from noctalia's theme through a user template; without one it
-  uses a dark red palette.
+  uses a neutral dark palette. Corner roundness and the font follow the shell
+  when the plugin starts it; the bracket corners and figure tag on the sample
+  are the one nod to 68656c6c.com.
 
 Names are matched in OKLab, which tracks how different colours look better
 than RGB distance. `build.rs` compiles the name lists into static tables with
@@ -66,7 +68,7 @@ on_surface_variant = #{{colors.on_surface_variant.default.hex_stripped}}
 primary = #{{colors.primary.default.hex_stripped}}
 on_primary = #{{colors.on_primary.default.hex_stripped}}
 outline = #{{colors.outline_variant.default.hex_stripped}}
-font = Atkinson Hyperlegible Next
+
 ```
 
 `share/huepick/theme.conf.template` in the package is that template.

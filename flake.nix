@@ -43,17 +43,23 @@
 
       # Renders the overlay offline for every vision mode, for a look without a display.
       checks = forAll (pkgs: {
-        preview = pkgs.runCommand "huepick-preview" { } ''
-          mkdir -p $out
-          for v in normal protan deutan tritan achroma; do
-            ${
-              self.packages.${pkgs.stdenv.hostPlatform.system}.huepick
-            }/bin/huepick demo $out/$v.png --vision $v
-          done
-          ${
-            self.packages.${pkgs.stdenv.hostPlatform.system}.huepick
-          }/bin/huepick describe '#3a7bd5' > $out/describe.json
-        '';
+        preview =
+          let
+            huepick = self.packages.${pkgs.stdenv.hostPlatform.system}.huepick;
+          in
+          pkgs.runCommand "huepick-preview"
+            {
+              FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.atkinson-hyperlegible-next ]; };
+            }
+            ''
+              mkdir -p $out
+              export HOME=$TMPDIR
+              for v in normal protan deutan tritan achroma; do
+                ${huepick}/bin/huepick demo $out/$v.png --vision $v \
+                  --theme ${./examples/theme.conf} --font "Atkinson Hyperlegible Next"
+              done
+              ${huepick}/bin/huepick describe '#3a7bd5' > $out/describe.json
+            '';
       });
 
       formatter = forAll (pkgs: pkgs.nixfmt);

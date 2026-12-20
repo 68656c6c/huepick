@@ -27,6 +27,7 @@ options:
   --severity <0..1> strength of the simulation (default 1)
   --theme <file>    theme file (default $XDG_CONFIG_HOME/huepick/theme.conf)
   --font <family>   body font, by fontconfig name (default: the theme file's font)
+  --radius-scale <n>  corner roundness, as noctalia's shell.corner_radius_scale (default 1)
 ";
 
 pub struct Args {
@@ -37,6 +38,7 @@ pub struct Args {
     pub severity: f32,
     pub theme: Option<PathBuf>,
     pub font: Option<String>,
+    pub radius_scale: f32,
     pub positional: Vec<String>,
     pub shot: Option<PathBuf>,
 }
@@ -50,6 +52,7 @@ fn parse() -> Result<Args, String> {
         severity: 1.0,
         theme: None,
         font: None,
+        radius_scale: 1.0,
         positional: Vec::new(),
         shot: None,
     };
@@ -74,6 +77,7 @@ fn parse() -> Result<Args, String> {
             "--severity" => a.severity = val()?.parse().map_err(|_| "bad severity".to_string())?,
             "--theme" => a.theme = Some(val()?.into()),
             "--font" => a.font = Some(val()?),
+            "--radius-scale" => a.radius_scale = val()?.parse().map_err(|_| "bad radius scale".to_string())?,
             "--shot" => a.shot = Some(val()?.into()),
             _ => a.positional.push(arg),
         }
@@ -165,7 +169,7 @@ fn demo(args: &Args) -> Result<(), String> {
         hover_size: 1,
     };
     let fr = render::Frame { base: &base, truth: &shot, sel: Some(sel), u: 1.0 };
-    let opt = render::Options { list: args.list, severity: args.severity, vision: args.vision };
+    let opt = render::Options { list: args.list, severity: args.severity, vision: args.vision, radius_scale: args.radius_scale };
     render::render(&mut out, &fr, &theme, &fonts, &opt);
     out.save_png(out_path).map_err(|e| e.to_string())
 }

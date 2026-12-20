@@ -1,5 +1,5 @@
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
-use tiny_skia::{Color, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform};
+use tiny_skia::{Color, FillRule, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, Rect, SpreadMode, Stroke, Transform};
 
 use crate::{
     colour::{self, FrameFilter, NameList, Vision},
@@ -217,6 +217,8 @@ pub struct Options {
     pub list: NameList,
     pub severity: f32,
     pub vision: Vision,
+    /// noctalia's shell.corner_radius_scale
+    pub radius_scale: f32,
 }
 
 pub struct Frame<'a> {
@@ -228,42 +230,83 @@ pub struct Frame<'a> {
     pub u: f32,
 }
 
+fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
+    let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
+    // cubic approximation of a quarter circle
+    let k = r * 0.552_284_8;
+    let mut pb = PathBuilder::new();
+    pb.move_to(x + r, y);
+    pb.line_to(x + w - r, y);
+    pb.cubic_to(x + w - r + k, y, x + w, y + r - k, x + w, y + r);
+    pb.line_to(x + w, y + h - r);
+    pb.cubic_to(x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h);
+    pb.line_to(x + r, y + h);
+    pb.cubic_to(x + r - k, y + h, x, y + h - r + k, x, y + h - r);
+    pb.line_to(x, y + r);
+    pb.cubic_to(x, y + r - k, x + r - k, y, x + r, y);
+    pb.close();
+    pb.finish()
+}
+
+fn fill_round(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, c: [u8; 3], a: f32) {
+    if let Some(p) = rounded(x, y, w, h, r) {
+        let mut paint = paint(c, a);
+        paint.anti_alias = true;
+        pm.fill_path(&p, &paint, FillRule::Winding, Transform::identity(), None);
+    }
+}
+
+fn stroke_round(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, width: f32, c: [u8; 3], a: f32) {
+    let hw = width / 2.0;
+    if let Some(p) = rounded(x + hw, y + hw, w - width, h - width, r - hw) {
+        let mut paint = paint(c, a);
+        paint.anti_alias = true;
+        let stroke = Stroke { width, ..Default::default() };
+        pm.stroke_path(&p, &paint, &stroke, Transform::identity(), None);
+    }
+}
+
+/// A rounded swatch with a hairline border, so dark colours still show an edge.
+fn swatch(pm: &mut Pixmap, x: f32, y: f32, s: f32, r: f32, c: [u8; 3], theme: &Theme, u: f32) {
+    fill_round(pm, x, y, s, s, r, c, 1.0);
+    stroke_round(pm, x, y, s, s, r, u.max(1.0), theme.outline, 1.0);
+}
+
 pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &Options) {
     out.data_mut().copy_from_slice(fr.base.data());
     let u = fr.u;
+    let rad = opt.radius_scale;
     let (w, h) = (out.width() as f32, out.height() as f32);
-    let label = |px: f32| Text { font: &fonts.label, px: px * u, tracking: 0.12 * px * u };
+    let bold = |px: f32| Text { font: &fonts.bold, px: px * u, tracking: 0.0 };
 
-    // frame tag, top left, as on the website's hero
-    let tag = match opt.vision {
-        Vision::Normal => "HUEPICK // OPERATING".to_string(),
-        v => format!("HUEPICK // VIEWING AS {}", v.label().to_uppercase()),
-    };
-    let t = label(11.0);
-    fill(out, 0.0, 0.0, w, 1.0 * u, theme.primary, 0.9);
-    let tw = t.width(&tag);
-    fill(out, 12.0 * u, 6.0 * u, tw + 12.0 * u, 18.0 * u, theme.background, 0.75);
-    t.draw(out, &tag, 18.0 * u, 10.0 * u, theme.on_surface_variant, 1.0);
+    // a simulated view says so, in a pill like noctalia's toasts
+    if opt.vision != Vision::Normal {
+        let t = bold(14.0);
+        let msg = format!("Viewing as {}", vision_name(opt.vision));
+        let tw = t.width(&msg);
+        let (px, py) = (16.0 * u, 16.0 * u);
+        fill_round(out, px, py, tw + 32.0 * u, 36.0 * u, 18.0 * u * rad, theme.surface, 0.96);
+        stroke_round(out, px, py, tw + 32.0 * u, 36.0 * u, 18.0 * u * rad, u.max(1.0), theme.outline, 1.0);
+        t.draw(out, &msg, px + 16.0 * u, py + 18.0 * u - t.ascent() * 0.62, theme.primary, 1.0);
+    }
 
     let Some(sel) = fr.sel else { return };
     let s = sample(fr.truth, &sel);
     let (rx, ry, rw, rh) = (s.rect.0 as f32, s.rect.1 as f32, s.rect.2 as f32, s.rect.3 as f32);
 
-    // dim everything but the sample
-    let dim = 0.38;
+    let dim = 0.35;
     fill(out, 0.0, 0.0, w, ry, theme.background, dim);
     fill(out, 0.0, ry + rh, w, h - ry - rh, theme.background, dim);
     fill(out, 0.0, ry, rx, rh, theme.background, dim);
     fill(out, rx + rw, ry, w - rx - rw, rh, theme.background, dim);
 
-    // crosshair strips across the output, faint
     let (cx, cy) = sel.cursor;
-    line(out, 0.0, cy + 0.5, rx - 4.0 * u, cy + 0.5, 1.0, theme.primary, 0.35);
-    line(out, rx + rw + 4.0 * u, cy + 0.5, w, cy + 0.5, 1.0, theme.primary, 0.35);
-    line(out, cx + 0.5, 0.0, cx + 0.5, ry - 4.0 * u, 1.0, theme.primary, 0.35);
-    line(out, cx + 0.5, ry + rh + 4.0 * u, cx + 0.5, h, 1.0, theme.primary, 0.35);
+    line(out, 0.0, cy + 0.5, rx - 4.0 * u, cy + 0.5, 1.0, theme.primary, 0.3);
+    line(out, rx + rw + 4.0 * u, cy + 0.5, w, cy + 0.5, 1.0, theme.primary, 0.3);
+    line(out, cx + 0.5, 0.0, cx + 0.5, ry - 4.0 * u, 1.0, theme.primary, 0.3);
+    line(out, cx + 0.5, ry + rh + 4.0 * u, cx + 0.5, h, 1.0, theme.primary, 0.3);
 
-    // the sample, at least a visible square, with bracket corners
+    // The accent from 68656c6c.com: bracket corners and a figure tag on the sample.
     let pad = 3.0 * u;
     let (bx, by, bw, bh) = (rx - pad, ry - pad, rw + 2.0 * pad, rh + 2.0 * pad);
     let (bx, by, bw, bh) = if bw < 18.0 * u {
@@ -272,7 +315,7 @@ pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &
     } else {
         (bx, by, bw, bh)
     };
-    outline(out, bx, by, bw, bh, 1.0 * u.max(1.0), theme.primary, 0.55);
+    outline(out, bx, by, bw, bh, u.max(1.0), theme.primary, 0.5);
     let k = (8.0 * u).min(bw / 2.0);
     let t2 = 2.0 * u.max(1.0);
     for (x, y, dx, dy) in [(bx, by, 1.0, 1.0), (bx + bw, by, -1.0, 1.0), (bx, by + bh, 1.0, -1.0), (bx + bw, by + bh, -1.0, -1.0)] {
@@ -282,156 +325,189 @@ pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &
         fill(out, if dx > 0.0 { x - t2 } else { x }, y0, t2, k + t2, theme.primary, 1.0);
     }
     let fig = if sel.is_area() {
-        format!("FIG. 02 // AREA {}×{}", s.rect.2, s.rect.3)
+        format!("FIG. 02 // {}×{}", s.rect.2, s.rect.3)
     } else {
         format!("FIG. 01 // {}PX", s.rect.2)
     };
-    let tf = label(11.0);
-    tf.draw(out, &fig, bx, by - 14.0 * u, theme.on_surface_variant, 1.0);
+    let tf = Text { font: &fonts.label, px: 11.0 * u, tracking: 1.3 * u };
+    let fy = if by > 20.0 * u { by - 16.0 * u } else { by + bh + 6.0 * u };
+    tf.draw(out, &fig, bx, fy, theme.primary, 0.9);
 
     card(out, fr, &s, &sel, (bx, by, bw, bh), theme, fonts, opt);
+}
+
+fn vision_name(v: Vision) -> &'static str {
+    match v {
+        Vision::Normal => "normal vision",
+        Vision::Protan => "protan, red-weak",
+        Vision::Deutan => "deutan, green-weak",
+        Vision::Tritan => "tritan, blue-weak",
+        Vision::Achroma => "no colour",
+    }
+}
+
+fn vision_label(v: Vision) -> &'static str {
+    match v {
+        Vision::Normal => "Normal",
+        Vision::Protan => "Protan",
+        Vision::Deutan => "Deutan",
+        Vision::Tritan => "Tritan",
+        Vision::Achroma => "Greyscale",
+    }
+}
+
+fn capitalise(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 #[allow(clippy::too_many_arguments)]
 fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32, f32, f32), theme: &Theme, fonts: &Fonts, opt: &Options) {
     let u = fr.u;
+    let rad = opt.radius_scale;
     let (w, h) = (out.width() as f32, out.height() as f32);
-    let label = |px: f32| Text { font: &fonts.label, px: px * u, tracking: 0.12 * px * u };
     let body = |px: f32| Text { font: &fonts.body, px: px * u, tracking: 0.0 };
+    let bold = |px: f32| Text { font: &fonts.bold, px: px * u, tracking: 0.0 };
 
     let named = colour::nearest(s.colour, opt.list);
-    let cw = 348.0 * u;
-    let pad = 14.0 * u;
+    let cw = 372.0 * u;
+    let pad = 16.0 * u;
     let inner = cw - 2.0 * pad;
-    let rows_area = if s.dominant.is_empty() { 0.0 } else { 26.0 * u + s.dominant.len() as f32 * 24.0 * u };
-    let ch = 20.0 * u + pad + 30.0 * u + 18.0 * u + 12.0 * u + 96.0 * u + 18.0 * u + 26.0 * u + 4.0 * 24.0 * u + rows_area + 26.0 * u;
-
-    // hug the sample: right of it, else left, top edges aligned, kept on screen
     let gap = 10.0 * u;
-    let mut x = b.0 + b.2 + gap;
+    let r_panel = 16.0 * u * rad;
+    let r_card = 12.0 * u * rad;
+    let r_small = 6.0 * u * rad;
+
+    let head_h = 52.0 * u;
+    let values_h = 2.0 * 12.0 * u + 96.0 * u;
+    let row = 28.0 * u;
+    let vision_h = 12.0 * u + 22.0 * u + 4.0 * row + 6.0 * u;
+    let area_h = if s.dominant.is_empty() { 0.0 } else { gap + 12.0 * u + 22.0 * u + s.dominant.len() as f32 * row + 6.0 * u };
+    let ch = pad + head_h + gap + values_h + gap + vision_h + area_h + 8.0 * u + 18.0 * u + pad;
+
+    let mut x = b.0 + b.2 + 14.0 * u;
     if x + cw > w - 8.0 * u {
-        x = b.0 - gap - cw;
+        x = b.0 - 14.0 * u - cw;
     }
     x = x.clamp(8.0 * u, (w - cw - 8.0 * u).max(8.0 * u));
-    let y = b.1.clamp(30.0 * u, (h - ch - 8.0 * u).max(8.0 * u));
+    let y = b.1.clamp(8.0 * u, (h - ch - 8.0 * u).max(8.0 * u));
 
-    // leader from the sample corner to the card
-    let lx = if x > b.0 { b.0 + b.2 } else { b.0 };
-    let cx = if x > b.0 { x } else { x + cw };
-    line(out, lx, b.1, cx, y + 8.0 * u, 1.0 * u.max(1.0), theme.primary, 0.8);
-
-    fill(out, x, y, cw, ch, theme.surface, 0.95);
-    let mut sy = y + 20.0 * u;
-    while sy < y + ch {
-        fill(out, x, sy, cw, 1.0, theme.on_surface, 0.025);
-        sy += 3.0 * u;
+    // soft shadow, then the panel
+    for i in 1..=6 {
+        let g = i as f32 * 2.0 * u;
+        fill_round(out, x - g, y - g + 4.0 * u, cw + 2.0 * g, ch + 2.0 * g, r_panel + g, [0, 0, 0], 0.035);
     }
-    outline(out, x, y, cw, ch, 1.0 * u.max(1.0), theme.outline, 1.0);
+    fill_round(out, x, y, cw, ch, r_panel, theme.surface, 0.97);
+    stroke_round(out, x, y, cw, ch, r_panel, u.max(1.0), theme.outline, 1.0);
 
-    // header strip with the meter stripes
-    fill(out, x, y, cw, 20.0 * u, theme.primary, 1.0);
-    let head = format!("SAMPLE // 0X{}", colour::hex(s.colour)[1..].to_uppercase());
-    label(11.0).draw(out, &head, x + 10.0 * u, y + 4.0 * u, theme.on_primary, 1.0);
-    let mut sx = x + cw - 10.0 * u - 70.0 * u;
-    while sx < x + cw - 10.0 * u {
-        fill(out, sx, y + 7.0 * u, 2.0 * u, 6.0 * u, theme.on_primary, 1.0);
-        sx += 7.0 * u;
-    }
-
-    let mut cy = y + 20.0 * u + pad;
-    let name = body(24.0);
-    let nm = name.fit(named.name, inner);
-    name.draw(out, &nm, x + pad, cy, theme.on_surface, 1.0);
-    cy += 30.0 * u;
-    let plain = format!(
-        "{} · ΔE {:.1} · REF {}",
-        colour::plain_description(s.colour).to_uppercase(),
-        named.delta_e,
-        colour::hex(named.rgb).to_uppercase()
+    // header: swatch tile, name, description, hex chip
+    let (ix, mut cy) = (x + pad, y + pad);
+    swatch(out, ix, cy, head_h, r_card, s.colour, theme, u);
+    let tx = ix + head_h + 12.0 * u;
+    let chip = bold(13.0);
+    let hex = colour::hex(s.colour).to_uppercase();
+    let chip_w = chip.width(&hex) + 20.0 * u;
+    let name_w = x + cw - pad - chip_w - 10.0 * u - tx;
+    let title = bold(18.0);
+    let nm = title.fit(named.name, name_w);
+    title.draw(out, &nm, tx, cy + 4.0 * u, theme.on_surface, 1.0);
+    let sub = body(13.0);
+    let desc = sub.fit(
+        &format!("{} · ΔE {:.1} to {}", capitalise(&colour::plain_description(s.colour)), named.delta_e, colour::hex(named.rgb)),
+        inner - head_h - 12.0 * u,
     );
-    label(11.0).draw(out, &plain, x + pad, cy, theme.on_surface_variant, 1.0);
-    cy += 18.0 * u + 12.0 * u;
+    sub.draw(out, &desc, tx, cy + 30.0 * u, theme.on_surface_variant, 1.0);
+    let chx = x + cw - pad - chip_w;
+    fill_round(out, chx, cy + 2.0 * u, chip_w, 26.0 * u, r_small, theme.primary, 1.0);
+    chip.draw(out, &hex, chx + 10.0 * u, cy + 15.0 * u - chip.ascent() * 0.62, theme.on_primary, 1.0);
+    cy += head_h + gap;
 
-    // loupe over the view as it is shown (simulated when a vision mode is on)
+    // values card: loupe and the colour in each notation
+    fill_round(out, ix, cy, inner, values_h, r_card, theme.surface, 1.0);
+    stroke_round(out, ix, cy, inner, values_h, r_card, u.max(1.0), theme.outline, 1.0);
+    let (lx, ly, ls) = (ix + 12.0 * u, cy + 12.0 * u, 96.0 * u);
     let n = 11i32;
-    let cell = 96.0 * u / n as f32;
-    let (px, py) = (sel.cursor.0 as i32, sel.cursor.1 as i32);
-    for j in 0..n {
-        for i in 0..n {
-            let sx = (px + i - n / 2).clamp(0, fr.base.width() as i32 - 1) as u32;
-            let sy = (py + j - n / 2).clamp(0, fr.base.height() as i32 - 1) as u32;
-            let c = pixel(fr.base, sx, sy);
-            fill(out, x + pad + i as f32 * cell, cy + j as f32 * cell, cell, cell, c, 1.0);
+    let cell = ls / n as f32;
+    if let Some(mut lp) = Pixmap::new(ls.ceil() as u32, ls.ceil() as u32) {
+        let (px, py) = (sel.cursor.0 as i32, sel.cursor.1 as i32);
+        for j in 0..n {
+            for i in 0..n {
+                let sx = (px + i - n / 2).clamp(0, fr.base.width() as i32 - 1) as u32;
+                let sy = (py + j - n / 2).clamp(0, fr.base.height() as i32 - 1) as u32;
+                fill(&mut lp, i as f32 * cell, j as f32 * cell, cell + 1.0, cell + 1.0, pixel(fr.base, sx, sy), 1.0);
+            }
         }
+        let mid = (n / 2) as f32 * cell;
+        outline(&mut lp, mid, mid, cell, cell, u.max(1.0), theme.on_surface, 1.0);
+        if let Some(p) = rounded(lx, ly, ls, ls, r_small) {
+            let mut paint = Paint::default();
+            paint.anti_alias = true;
+            paint.shader = Pattern::new(lp.as_ref(), SpreadMode::Pad, FilterQuality::Nearest, 1.0, Transform::from_translate(lx, ly));
+            out.fill_path(&p, &paint, FillRule::Winding, Transform::identity(), None);
+        }
+        stroke_round(out, lx, ly, ls, ls, r_small, u.max(1.0), theme.outline, 1.0);
     }
-    outline(out, x + pad, cy, 96.0 * u, 96.0 * u, 1.0 * u.max(1.0), theme.outline, 1.0);
-    let mid = n as f32 / 2.0 - 0.5;
-    outline(out, x + pad + mid * cell, cy + mid * cell, cell, cell, 1.0 * u.max(1.0), theme.primary, 1.0);
-
-    // swatch and values
-    let vx = x + pad + 96.0 * u + 12.0 * u;
-    fill(out, vx, cy, 36.0 * u, 96.0 * u, s.colour, 1.0);
-    outline(out, vx, cy, 36.0 * u, 96.0 * u, 1.0 * u.max(1.0), theme.outline, 1.0);
-    let tx = vx + 36.0 * u + 12.0 * u;
+    let vx = lx + ls + 16.0 * u;
     let [hh, hs, hl] = colour::hsl(s.colour);
     let [ol, oc, oh] = colour::oklch(s.colour);
     let rows = [
-        ("HEX", colour::hex(s.colour).to_uppercase()),
-        ("RGB", format!("{} {} {}", s.colour[0], s.colour[1], s.colour[2])),
-        ("HSL", format!("{hh:.0} {hs:.0}% {hl:.0}%")),
-        ("OKLCH", format!("{ol:.2} {oc:.2} {oh:.0}")),
+        ("Hex", colour::hex(s.colour).to_uppercase()),
+        ("RGB", format!("{}, {}, {}", s.colour[0], s.colour[1], s.colour[2])),
+        ("HSL", format!("{hh:.0}°, {hs:.0}%, {hl:.0}%")),
+        ("OKLCH", format!("{ol:.2} {oc:.2} {oh:.0}°")),
     ];
-    let mut ry = cy + 6.0 * u;
+    let (kt, vt) = (body(12.0), body(13.0));
+    let mut ry = ly + 2.0 * u;
     for (k, v) in rows {
-        label(11.0).draw(out, k, tx, ry, theme.on_surface_variant, 1.0);
-        label(11.0).draw(out, &v, tx + 50.0 * u, ry, theme.on_surface, 1.0);
+        kt.draw(out, k, vx, ry + 1.0 * u, theme.on_surface_variant, 1.0);
+        vt.draw(out, &v, vx + 56.0 * u, ry, theme.on_surface, 1.0);
         ry += 24.0 * u;
     }
-    cy += 96.0 * u + 18.0 * u;
+    cy += values_h + gap;
 
     // how each type of colour vision sees it
-    section(out, &label(11.0), "LAYER:02 // VISION", x + pad, cy, inner, u, theme);
-    cy += 26.0 * u;
+    let section = bold(13.0);
+    fill_round(out, ix, cy, inner, vision_h, r_card, theme.surface, 1.0);
+    stroke_round(out, ix, cy, inner, vision_h, r_card, u.max(1.0), theme.outline, 1.0);
+    section.draw(out, "How it looks", ix + 12.0 * u, cy + 12.0 * u, theme.primary, 1.0);
+    let mut ry = cy + 12.0 * u + 22.0 * u;
     for v in Vision::DEFICIENT {
         let sim = colour::simulate(s.colour, v, opt.severity);
         let sn = colour::nearest(sim, opt.list);
         let active = v == opt.vision;
-        fill(out, x + pad, cy, 18.0 * u, 18.0 * u, sim, 1.0);
-        outline(out, x + pad, cy, 18.0 * u, 18.0 * u, 1.0 * u.max(1.0), if active { theme.primary } else { theme.outline }, 1.0);
-        label(11.0).draw(out, &v.label().to_uppercase(), x + pad + 28.0 * u, cy + 3.0 * u, if active { theme.primary } else { theme.on_surface_variant }, 1.0);
-        let t = body(14.0);
-        let txt = t.fit(&format!("{} · {}", sn.name, colour::plain_description(sim)), inner - 110.0 * u);
-        t.draw(out, &txt, x + pad + 104.0 * u, cy + 1.0 * u, theme.on_surface, 1.0);
-        cy += 24.0 * u;
+        if active {
+            fill_round(out, ix + 6.0 * u, ry - 3.0 * u, inner - 12.0 * u, 26.0 * u, r_small, theme.primary, 0.16);
+        }
+        swatch(out, ix + 12.0 * u, ry, 20.0 * u, 5.0 * u * rad, sim, theme, u);
+        let lt = if active { bold(13.0) } else { body(13.0) };
+        lt.draw(out, vision_label(v), ix + 42.0 * u, ry + 1.0 * u, if active { theme.primary } else { theme.on_surface_variant }, 1.0);
+        let t = body(13.0);
+        let txt = t.fit(&format!("{} · {}", sn.name, colour::plain_description(sim)), inner - 140.0 * u);
+        t.draw(out, &txt, ix + 128.0 * u, ry + 1.0 * u, theme.on_surface, 1.0);
+        ry += row;
     }
+    cy += vision_h;
 
     if !s.dominant.is_empty() {
-        cy += 2.0 * u;
-        section(out, &label(11.0), "LAYER:03 // MOST OF THE AREA", x + pad, cy, inner, u, theme);
-        cy += 26.0 * u;
+        cy += gap;
+        fill_round(out, ix, cy, inner, area_h - gap, r_card, theme.surface, 1.0);
+        stroke_round(out, ix, cy, inner, area_h - gap, r_card, u.max(1.0), theme.outline, 1.0);
+        section.draw(out, "Most of the area", ix + 12.0 * u, cy + 12.0 * u, theme.primary, 1.0);
+        let mut ry = cy + 12.0 * u + 22.0 * u;
         for (c, share) in &s.dominant {
             let dn = colour::nearest(*c, opt.list);
-            fill(out, x + pad, cy, 18.0 * u, 18.0 * u, *c, 1.0);
-            outline(out, x + pad, cy, 18.0 * u, 18.0 * u, 1.0 * u.max(1.0), theme.outline, 1.0);
-            label(11.0).draw(out, &format!("{:>3.0}%", share * 100.0), x + pad + 28.0 * u, cy + 3.0 * u, theme.on_surface_variant, 1.0);
-            let t = body(14.0);
-            let txt = t.fit(&format!("{} · {}", dn.name, colour::hex(*c)), inner - 110.0 * u);
-            t.draw(out, &txt, x + pad + 104.0 * u, cy + 1.0 * u, theme.on_surface, 1.0);
-            cy += 24.0 * u;
+            swatch(out, ix + 12.0 * u, ry, 20.0 * u, 5.0 * u * rad, *c, theme, u);
+            body(13.0).draw(out, &format!("{:.0}%", share * 100.0), ix + 42.0 * u, ry + 1.0 * u, theme.on_surface_variant, 1.0);
+            let t = body(13.0);
+            let txt = t.fit(&format!("{} · {}", dn.name, colour::hex(*c).to_uppercase()), inner - 140.0 * u);
+            t.draw(out, &txt, ix + 128.0 * u, ry + 1.0 * u, theme.on_surface, 1.0);
+            ry += row;
         }
+        cy += area_h - gap;
     }
 
-    let foot = format!(
-        "X {} Y {} · TAB VIEW · SCROLL SIZE · ESC",
-        sel.cursor.0 as u32, sel.cursor.1 as u32
-    );
-    let tf = label(11.0);
-    let fw = tf.width(&foot);
-    tf.draw(out, &foot, x + cw - pad - fw, y + ch - 16.0 * u, theme.on_surface_variant, 0.9);
-}
-
-fn section(out: &mut Pixmap, t: &Text, name: &str, x: f32, y: f32, w: f32, u: f32, theme: &Theme) {
-    let tw = t.draw(out, name, x, y, theme.primary, 1.0);
-    let ly = y + t.ascent() * 0.6;
-    fill(out, x + tw + 8.0 * u, ly, w - tw - 8.0 * u, 1.0 * u.max(1.0), theme.outline, 1.0);
+    let foot = "Click to pick · drag for an area · scroll to resize · Tab to view as · Esc";
+    let ft = body(11.0);
+    let foot = ft.fit(foot, inner);
+    ft.draw(out, &foot, ix, cy + 10.0 * u, theme.on_surface_variant, 0.85);
 }

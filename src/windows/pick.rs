@@ -1,0 +1,315 @@
+//! The picker: a borderless topmost window on each monitor showing that
+//! monitor's frozen copy, drawn by the shared renderer.
+
+use std::{
+    cell::RefCell,
+    mem::zeroed,
+    ptr::{null, null_mut},
+};
+
+use huepick_core::{
+    Pixmap,
+    colour::Vision,
+    render::{self, Frame, Options, Selection},
+    resize,
+    theme::{Fonts, Theme},
+};
+use windows_sys::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
+    Graphics::Gdi::{BeginPaint, DIB_RGB_COLORS, EndPaint, InvalidateRect, PAINTSTRUCT, SetDIBitsToDevice},
+    UI::{
+        Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE, VK_RETURN, VK_SPACE, VK_TAB},
+        WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, MSG,
+            PostQuitMessage, SW_SHOW, SetCursor, SetForegroundWindow, ShowWindow, TranslateMessage, WM_CLOSE,
+            WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+            WM_PAINT, WM_RBUTTONDOWN, WM_SETCURSOR, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        },
+    },
+};
+
+use super::{bitmap_info, capture, instance, register_class, to_bgra, wide};
+use crate::Args;
+
+const CLASS: &str = "huepick-overlay";
+const WHEEL_NOTCH: i32 = 120;
+const VK_Q: u16 = 0x51;
+
+struct Win {
+    hwnd: HWND,
+    /// Top left of the monitor on the virtual desktop.
+    origin: (i32, i32),
+    shot: Pixmap,
+    view: Pixmap,
+    view_mode: Vision,
+    out: Pixmap,
+    bgra: Vec<u8>,
+    u: f32,
+    sel: Option<Selection>,
+    dirty: bool,
+}
+
+struct State {
+    wins: Vec<Win>,
+    theme: Theme,
+    fonts: Fonts,
+    opt: Options,
+    hover_size: u32,
+    wheel: i32,
+    active: Option<usize>,
+    dragging: bool,
+    picked: Option<[u8; 3]>,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+
+pub fn run(args: &Args) -> Result<Option<[u8; 3]>, String> {
+    super::dpi_aware();
+    let (theme, fonts) = crate::theme_and_fonts(args);
+    let monitors = capture::monitors();
+    if monitors.is_empty() {
+        return Err("no monitors".into());
+    }
+    // every monitor before anything of ours is on screen
+    let shots = monitors.iter().map(|m| capture::grab(m.rect)).collect::<Result<Vec<_>, _>>()?;
+
+    let class = wide(CLASS);
+    register_class(&class, Some(wndproc));
+    let opt = args.options();
+    let mut wins = Vec::new();
+    for (m, shot) in monitors.iter().zip(shots) {
+        let r = m.rect;
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+                class.as_ptr(),
+                wide("huepick").as_ptr(),
+                WS_POPUP,
+                r.left,
+                r.top,
+                r.right - r.left,
+                r.bottom - r.top,
+                null_mut(),
+                null_mut(),
+                instance(),
+                null(),
+            )
+        };
+        if hwnd.is_null() {
+            return Err("cannot create the overlay window".into());
+        }
+        let (w, h) = (shot.width(), shot.height());
+        wins.push(Win {
+            hwnd,
+            origin: (r.left, r.top),
+            view: render::filter_frame(&shot, opt.vision, opt.severity),
+            view_mode: opt.vision,
+            out: Pixmap::new(w, h).unwrap(),
+            bgra: vec![0; (w * h * 4) as usize],
+            u: m.scale,
+            sel: None,
+            dirty: true,
+            shot,
+        });
+    }
+
+    let mut st = State { wins, theme, fonts, opt, hover_size: 1, wheel: 0, active: None, dragging: false, picked: None };
+    // no motion arrives until the pointer moves, so start where it is
+    let mut p = POINT { x: 0, y: 0 };
+    if unsafe { GetCursorPos(&mut p) } != 0 {
+        if let Some(i) = st.wins.iter().position(|w| {
+            let (x, y) = (p.x - w.origin.0, p.y - w.origin.1);
+            x >= 0 && y >= 0 && (x as u32) < w.shot.width() && (y as u32) < w.shot.height()
+        }) {
+            let w = &mut st.wins[i];
+            w.sel = Some(Selection { cursor: ((p.x - w.origin.0) as f32, (p.y - w.origin.1) as f32), anchor: None, hover_size: 1 });
+            st.active = Some(i);
+        }
+    }
+    let hwnds: Vec<HWND> = st.wins.iter().map(|w| w.hwnd).collect();
+    let focus = hwnds[st.active.unwrap_or(0)];
+    STATE.with(|s| *s.borrow_mut() = Some(st));
+
+    unsafe {
+        for &h in &hwnds {
+            ShowWindow(h, SW_SHOW);
+        }
+        SetForegroundWindow(focus);
+        SetFocus(focus);
+        let mut msg: MSG = zeroed();
+        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    let st = STATE.with(|s| s.borrow_mut().take());
+    for h in hwnds {
+        unsafe { DestroyWindow(h) };
+    }
+    Ok(st.and_then(|s| s.picked))
+}
+
+fn point(lp: LPARAM) -> (f32, f32) {
+    ((lp & 0xffff) as u16 as i16 as f32, ((lp >> 16) & 0xffff) as u16 as i16 as f32)
+}
+
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // A call made while handling a message can send another one straight
+    // back (ReleaseCapture does); that one gets the default handling.
+    let handled = STATE.with(|s| {
+        let mut g = s.try_borrow_mut().ok()?;
+        g.as_mut()?.handle(hwnd, msg, wp, lp)
+    });
+    match handled {
+        Some(r) => r,
+        None => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
+    }
+}
+
+impl State {
+    fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        let i = self.wins.iter().position(|w| w.hwnd == hwnd)?;
+        match msg {
+            WM_SETCURSOR => {
+                // our own reticle marks the pixel; the arrow would hide it
+                unsafe { SetCursor(null_mut()) };
+                Some(1)
+            }
+            WM_ERASEBKGND => Some(1),
+            // keep the size it was made with: it already is the monitor's, in physical pixels
+            WM_DPICHANGED => Some(0),
+            WM_PAINT => {
+                self.paint(i);
+                Some(0)
+            }
+            WM_MOUSEMOVE => {
+                self.hover(i, point(lp));
+                Some(0)
+            }
+            WM_LBUTTONDOWN => {
+                let p = point(lp);
+                self.hover(i, p);
+                if let Some(sel) = &mut self.wins[i].sel {
+                    sel.anchor = Some(p);
+                    self.dragging = true;
+                    unsafe { SetCapture(hwnd) };
+                }
+                Some(0)
+            }
+            WM_LBUTTONUP => {
+                let p = point(lp);
+                if let Some(sel) = &mut self.wins[i].sel {
+                    sel.cursor = p;
+                }
+                self.dragging = false;
+                unsafe { ReleaseCapture() };
+                self.finish(i);
+                Some(0)
+            }
+            WM_RBUTTONDOWN => {
+                // drop a drag in progress, or leave when there is none
+                match &mut self.wins[i].sel {
+                    Some(sel) if sel.anchor.is_some() => {
+                        sel.anchor = None;
+                        self.dragging = false;
+                        unsafe { ReleaseCapture() };
+                        self.invalidate(i);
+                    }
+                    _ => unsafe { PostQuitMessage(0) },
+                }
+                Some(0)
+            }
+            WM_MOUSEWHEEL => {
+                // touchpads send fractions of a notch; collect them
+                self.wheel += ((wp >> 16) & 0xffff) as u16 as i16 as i32;
+                let steps = self.wheel / WHEEL_NOTCH;
+                self.wheel -= steps * WHEEL_NOTCH;
+                if steps != 0 {
+                    for _ in 0..steps.unsigned_abs() {
+                        self.hover_size = resize(self.hover_size, steps > 0);
+                    }
+                    if let Some(a) = self.active {
+                        if let Some(sel) = &mut self.wins[a].sel {
+                            sel.hover_size = self.hover_size;
+                        }
+                        self.invalidate(a);
+                    }
+                }
+                Some(0)
+            }
+            WM_KEYDOWN => {
+                match wp as u16 {
+                    VK_ESCAPE | VK_Q => unsafe { PostQuitMessage(0) },
+                    VK_TAB => {
+                        self.opt.vision = self.opt.vision.next();
+                        for j in 0..self.wins.len() {
+                            self.invalidate(j);
+                        }
+                    }
+                    VK_RETURN | VK_SPACE => {
+                        if let Some(j) = self.wins.iter().position(|w| w.sel.is_some()) {
+                            self.finish(j);
+                        }
+                    }
+                    _ => {}
+                }
+                Some(0)
+            }
+            WM_CLOSE => {
+                unsafe { PostQuitMessage(0) };
+                Some(0)
+            }
+            _ => None,
+        }
+    }
+
+    fn hover(&mut self, i: usize, p: (f32, f32)) {
+        if !self.dragging && self.active != Some(i) {
+            if let Some(j) = self.active {
+                self.wins[j].sel = None;
+                self.invalidate(j);
+            }
+            self.active = Some(i);
+        }
+        let hs = self.hover_size;
+        let sel = self.wins[i].sel.get_or_insert(Selection { cursor: p, anchor: None, hover_size: hs });
+        sel.cursor = p;
+        self.invalidate(i);
+    }
+
+    fn invalidate(&mut self, i: usize) {
+        self.wins[i].dirty = true;
+        unsafe { InvalidateRect(self.wins[i].hwnd, null(), 0) };
+    }
+
+    fn paint(&mut self, i: usize) {
+        let w = &mut self.wins[i];
+        if w.dirty {
+            if w.view_mode != self.opt.vision {
+                w.view = render::filter_frame(&w.shot, self.opt.vision, self.opt.severity);
+                w.view_mode = self.opt.vision;
+            }
+            let fr = Frame { base: &w.view, truth: &w.shot, sel: w.sel, u: w.u };
+            render::render(&mut w.out, &fr, &self.theme, &self.fonts, &self.opt);
+            to_bgra(w.out.data(), &mut w.bgra);
+            w.dirty = false;
+        }
+        let (width, height) = (w.out.width(), w.out.height());
+        let bmi = bitmap_info(width, height);
+        unsafe {
+            let mut ps: PAINTSTRUCT = zeroed();
+            let hdc = BeginPaint(w.hwnd, &mut ps);
+            SetDIBitsToDevice(hdc, 0, 0, width, height, 0, 0, 0, height, w.bgra.as_ptr().cast(), &bmi, DIB_RGB_COLORS);
+            EndPaint(w.hwnd, &ps);
+        }
+    }
+
+    fn finish(&mut self, i: usize) {
+        if let Some(sel) = self.wins[i].sel {
+            self.picked = Some(render::sample(&self.wins[i].shot, &sel).colour);
+        }
+        unsafe { PostQuitMessage(0) };
+    }
+}

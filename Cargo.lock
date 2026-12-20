@@ -189,6 +189,7 @@ dependencies = [
  "smithay-client-toolkit",
  "wayland-protocols",
  "wayland-protocols-wlr",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

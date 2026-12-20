@@ -38,9 +38,6 @@ fn list(which: NameList) -> List {
     }
 }
 
-pub fn list_len(which: NameList) -> usize {
-    list(which).names.len()
-}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Named {
@@ -53,6 +50,7 @@ fn dist2(a: [f32; 3], b: [f32; 3]) -> f32 {
     (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)
 }
 
+#[cfg(test)]
 pub fn delta_e(a: [u8; 3], b: [u8; 3]) -> f32 {
     dist2(rgb_to_oklab(a), rgb_to_oklab(b)).sqrt() * 100.0
 }

@@ -232,14 +232,14 @@ pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &
     out.data_mut().copy_from_slice(fr.base.data());
     let u = fr.u;
     let (w, h) = (out.width() as f32, out.height() as f32);
-    let label = |px: f32| Text { font: &fonts.label, px: px * u, tracking: 0.24 * px * u };
+    let label = |px: f32| Text { font: &fonts.label, px: px * u, tracking: 0.12 * px * u };
 
     // frame tag, top left, as on the website's hero
     let tag = match opt.vision {
         Vision::Normal => "HUEPICK // OPERATING".to_string(),
         v => format!("HUEPICK // VIEWING AS {}", v.label().to_uppercase()),
     };
-    let t = label(10.0);
+    let t = label(11.0);
     fill(out, 0.0, 0.0, w, 1.0 * u, theme.primary, 0.9);
     let tw = t.width(&tag);
     fill(out, 12.0 * u, 6.0 * u, tw + 12.0 * u, 18.0 * u, theme.background, 0.75);
@@ -286,7 +286,7 @@ pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &
     } else {
         format!("FIG. 01 // {}PX", s.rect.2)
     };
-    let tf = label(9.0);
+    let tf = label(11.0);
     tf.draw(out, &fig, bx, by - 14.0 * u, theme.on_surface_variant, 1.0);
 
     card(out, fr, &s, &sel, (bx, by, bw, bh), theme, fonts, opt);
@@ -296,7 +296,7 @@ pub fn render(out: &mut Pixmap, fr: &Frame, theme: &Theme, fonts: &Fonts, opt: &
 fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32, f32, f32), theme: &Theme, fonts: &Fonts, opt: &Options) {
     let u = fr.u;
     let (w, h) = (out.width() as f32, out.height() as f32);
-    let label = |px: f32| Text { font: &fonts.label, px: px * u, tracking: 0.24 * px * u };
+    let label = |px: f32| Text { font: &fonts.label, px: px * u, tracking: 0.12 * px * u };
     let body = |px: f32| Text { font: &fonts.body, px: px * u, tracking: 0.0 };
 
     let named = colour::nearest(s.colour, opt.list);
@@ -304,7 +304,7 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     let pad = 14.0 * u;
     let inner = cw - 2.0 * pad;
     let rows_area = if s.dominant.is_empty() { 0.0 } else { 26.0 * u + s.dominant.len() as f32 * 24.0 * u };
-    let ch = 16.0 * u + pad + 30.0 * u + 18.0 * u + 12.0 * u + 96.0 * u + 18.0 * u + 26.0 * u + 4.0 * 24.0 * u + rows_area + 26.0 * u;
+    let ch = 20.0 * u + pad + 30.0 * u + 18.0 * u + 12.0 * u + 96.0 * u + 18.0 * u + 26.0 * u + 4.0 * 24.0 * u + rows_area + 26.0 * u;
 
     // hug the sample: right of it, else left, top edges aligned, kept on screen
     let gap = 10.0 * u;
@@ -321,19 +321,24 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
     line(out, lx, b.1, cx, y + 8.0 * u, 1.0 * u.max(1.0), theme.primary, 0.8);
 
     fill(out, x, y, cw, ch, theme.surface, 0.95);
+    let mut sy = y + 20.0 * u;
+    while sy < y + ch {
+        fill(out, x, sy, cw, 1.0, theme.on_surface, 0.025);
+        sy += 3.0 * u;
+    }
     outline(out, x, y, cw, ch, 1.0 * u.max(1.0), theme.outline, 1.0);
 
     // header strip with the meter stripes
-    fill(out, x, y, cw, 16.0 * u, theme.primary, 1.0);
+    fill(out, x, y, cw, 20.0 * u, theme.primary, 1.0);
     let head = format!("SAMPLE // 0X{}", colour::hex(s.colour)[1..].to_uppercase());
-    label(9.0).draw(out, &head, x + 10.0 * u, y + 3.5 * u, theme.on_primary, 1.0);
+    label(11.0).draw(out, &head, x + 10.0 * u, y + 4.0 * u, theme.on_primary, 1.0);
     let mut sx = x + cw - 10.0 * u - 70.0 * u;
     while sx < x + cw - 10.0 * u {
-        fill(out, sx, y + 5.5 * u, 2.0 * u, 5.0 * u, theme.on_primary, 1.0);
+        fill(out, sx, y + 7.0 * u, 2.0 * u, 6.0 * u, theme.on_primary, 1.0);
         sx += 7.0 * u;
     }
 
-    let mut cy = y + 16.0 * u + pad;
+    let mut cy = y + 20.0 * u + pad;
     let name = body(24.0);
     let nm = name.fit(named.name, inner);
     name.draw(out, &nm, x + pad, cy, theme.on_surface, 1.0);
@@ -344,7 +349,7 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
         named.delta_e,
         colour::hex(named.rgb).to_uppercase()
     );
-    label(10.0).draw(out, &plain, x + pad, cy, theme.on_surface_variant, 1.0);
+    label(11.0).draw(out, &plain, x + pad, cy, theme.on_surface_variant, 1.0);
     cy += 18.0 * u + 12.0 * u;
 
     // loupe over the view as it is shown (simulated when a vision mode is on)
@@ -376,16 +381,16 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
         ("HSL", format!("{hh:.0} {hs:.0}% {hl:.0}%")),
         ("OKLCH", format!("{ol:.2} {oc:.2} {oh:.0}")),
     ];
-    let mut ry = cy + 4.0 * u;
+    let mut ry = cy + 6.0 * u;
     for (k, v) in rows {
-        label(8.0).draw(out, k, tx, ry, theme.on_surface_variant, 1.0);
-        label(11.0).draw(out, &v, tx, ry + 10.0 * u, theme.on_surface, 1.0);
-        ry += 23.0 * u;
+        label(11.0).draw(out, k, tx, ry, theme.on_surface_variant, 1.0);
+        label(11.0).draw(out, &v, tx + 50.0 * u, ry, theme.on_surface, 1.0);
+        ry += 24.0 * u;
     }
     cy += 96.0 * u + 18.0 * u;
 
     // how each type of colour vision sees it
-    section(out, &label(8.0), "LAYER:02 // VISION", x + pad, cy, inner, u, theme);
+    section(out, &label(11.0), "LAYER:02 // VISION", x + pad, cy, inner, u, theme);
     cy += 26.0 * u;
     for v in Vision::DEFICIENT {
         let sim = colour::simulate(s.colour, v, opt.severity);
@@ -393,7 +398,7 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
         let active = v == opt.vision;
         fill(out, x + pad, cy, 18.0 * u, 18.0 * u, sim, 1.0);
         outline(out, x + pad, cy, 18.0 * u, 18.0 * u, 1.0 * u.max(1.0), if active { theme.primary } else { theme.outline }, 1.0);
-        label(9.0).draw(out, &v.label().to_uppercase(), x + pad + 28.0 * u, cy + 5.0 * u, if active { theme.primary } else { theme.on_surface_variant }, 1.0);
+        label(11.0).draw(out, &v.label().to_uppercase(), x + pad + 28.0 * u, cy + 3.0 * u, if active { theme.primary } else { theme.on_surface_variant }, 1.0);
         let t = body(14.0);
         let txt = t.fit(&format!("{} · {}", sn.name, colour::plain_description(sim)), inner - 110.0 * u);
         t.draw(out, &txt, x + pad + 104.0 * u, cy + 1.0 * u, theme.on_surface, 1.0);
@@ -402,13 +407,13 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
 
     if !s.dominant.is_empty() {
         cy += 2.0 * u;
-        section(out, &label(8.0), "LAYER:03 // MOST OF THE AREA", x + pad, cy, inner, u, theme);
+        section(out, &label(11.0), "LAYER:03 // MOST OF THE AREA", x + pad, cy, inner, u, theme);
         cy += 26.0 * u;
         for (c, share) in &s.dominant {
             let dn = colour::nearest(*c, opt.list);
             fill(out, x + pad, cy, 18.0 * u, 18.0 * u, *c, 1.0);
             outline(out, x + pad, cy, 18.0 * u, 18.0 * u, 1.0 * u.max(1.0), theme.outline, 1.0);
-            label(9.0).draw(out, &format!("{:>3.0}%", share * 100.0), x + pad + 28.0 * u, cy + 5.0 * u, theme.on_surface_variant, 1.0);
+            label(11.0).draw(out, &format!("{:>3.0}%", share * 100.0), x + pad + 28.0 * u, cy + 3.0 * u, theme.on_surface_variant, 1.0);
             let t = body(14.0);
             let txt = t.fit(&format!("{} · {}", dn.name, colour::hex(*c)), inner - 110.0 * u);
             t.draw(out, &txt, x + pad + 104.0 * u, cy + 1.0 * u, theme.on_surface, 1.0);
@@ -420,7 +425,7 @@ fn card(out: &mut Pixmap, fr: &Frame, s: &Sample, sel: &Selection, b: (f32, f32,
         "X {} Y {} · TAB VIEW · SCROLL SIZE · ESC",
         sel.cursor.0 as u32, sel.cursor.1 as u32
     );
-    let tf = label(8.0);
+    let tf = label(11.0);
     let fw = tf.width(&foot);
     tf.draw(out, &foot, x + cw - pad - fw, y + ch - 16.0 * u, theme.on_surface_variant, 0.9);
 }

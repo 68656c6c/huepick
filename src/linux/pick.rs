@@ -29,15 +29,17 @@ use smithay_client_toolkit::{
             LayerSurfaceConfigure,
         },
     },
-    shm::{Shm, ShmHandler, slot::SlotPool},
+    shm::{
+        Shm, ShmHandler,
+        slot::{Buffer, SlotPool},
+    },
 };
 
 use huepick_core::{
-    Pixmap,
-    SCROLL_NOTCH,
+    Pixmap, PixmapMut, SCROLL_NOTCH,
     colour::{CopyFormat, Vision},
     load_ppm,
-    render::{self, Frame, Options, Selection},
+    render::{self, Frame, Options, Region, Selection},
     resize,
     theme::{Fonts, Theme},
 };
@@ -48,6 +50,17 @@ use crate::Args;
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 
+/// What a frame was drawn over, the view and whether it was dimmed around a
+/// sample, and the regions it drew there.
+type Drawn = ((Vision, bool), Vec<Region>);
+
+/// A buffer the compositor shows, drawn on directly.
+struct Back {
+    buffer: Buffer,
+    /// What it holds, which is the frame before last when two take turns.
+    held: Option<Drawn>,
+}
+
 struct Surf {
     layer: LayerSurface,
     viewport: WpViewport,
@@ -56,7 +69,12 @@ struct Surf {
     view: Pixmap,
     dimmed: Pixmap,
     view_mode: Vision,
-    out: Pixmap,
+    backs: Vec<Back>,
+    /// The frame on screen.
+    shown: Option<Drawn>,
+    /// Frames are drawn here first where the compositor takes no buffer in
+    /// the renderer's own byte order.
+    out: Option<Pixmap>,
     logical: (u32, u32),
     configured: bool,
     frame_pending: bool,
@@ -82,6 +100,9 @@ struct App {
     theme: Theme,
     fonts: Fonts,
     opt: Options,
+    /// The compositor takes buffers in the byte order the renderer draws in,
+    /// so a frame is drawn on the buffer itself and only where it changed.
+    direct: bool,
     hover_size: u32,
     scroll_acc: f64,
     /// The left press closed the key card or a right press dropped the drag;
@@ -132,6 +153,7 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
         theme,
         fonts,
         opt: Options { keys: huepick_core::first_time("seen-keys"), ..args.options() },
+        direct: false,
         hover_size: 1,
         scroll_acc: 0.0,
         skip_release: false,
@@ -142,6 +164,7 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
     // output names arrive over a couple of roundtrips
     queue.roundtrip(&mut app).map_err(|e| e.to_string())?;
     queue.roundtrip(&mut app).map_err(|e| e.to_string())?;
+    app.direct = app.shm.formats().contains(&wl_shm::Format::Xbgr8888);
 
     // capture every output before anything of ours is on screen
     let mut shots = Vec::new();
@@ -166,7 +189,8 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
         layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
         layer.commit();
         let (w, h) = (shot.width(), shot.height());
-        let pool = SlotPool::new((w * h * 4) as usize, &app.shm).map_err(|e| e.to_string())?;
+        // room for the two buffers that take turns
+        let pool = SlotPool::new((w * h * 4) as usize * 2, &app.shm).map_err(|e| e.to_string())?;
         let view = render::filter_frame(&shot, app.opt.vision, app.opt.severity);
         let dimmed = render::dim_frame(&view, &app.theme);
         app.surfs.push(Surf {
@@ -176,7 +200,9 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
             view,
             dimmed,
             view_mode: app.opt.vision,
-            out: Pixmap::new(w, h).unwrap(),
+            backs: Vec::new(),
+            shown: None,
+            out: None,
             shot,
             logical: (0, 0),
             configured: false,
@@ -217,23 +243,56 @@ impl App {
         }
         let u = s.u();
         let fr = Frame { base: &s.view, dimmed: &s.dimmed, truth: &s.shot, sel: s.sel, u };
-        render::render(&mut s.out, &fr, &self.theme, &self.fonts, &self.opt);
-
-        let (w, h) = (s.out.width() as i32, s.out.height() as i32);
-        let Ok((buffer, canvas)) = s.pool.create_buffer(w, h, w * 4, wl_shm::Format::Xrgb8888) else {
-            return;
-        };
-        for (d, src) in canvas.chunks_exact_mut(4).zip(s.out.data().chunks_exact(4)) {
-            d[0] = src[2];
-            d[1] = src[1];
-            d[2] = src[0];
-            d[3] = 255;
-        }
+        let (w, h) = (s.shot.width() as i32, s.shot.height() as i32);
         let surface = s.layer.wl_surface();
-        s.viewport.set_source(0.0, 0.0, w as f64, h as f64);
-        surface.damage_buffer(0, 0, w, h);
-        surface.frame(qh, FrameCallbackData(surface.clone()));
-        if buffer.attach_to(surface).is_ok() {
+
+        let attached = if self.direct {
+            // a buffer the compositor has let go of, or one more
+            let free = s.backs.iter().position(|b| b.buffer.canvas(&mut s.pool).is_some());
+            let b = match free {
+                Some(b) => b,
+                None => {
+                    let Ok((buffer, _)) = s.pool.create_buffer(w, h, w * 4, wl_shm::Format::Xbgr8888) else { return };
+                    s.backs.push(Back { buffer, held: None });
+                    s.backs.len() - 1
+                }
+            };
+            let back = &mut s.backs[b];
+            let Some(mut pm) = back.buffer.canvas(&mut s.pool).and_then(|c| PixmapMut::from_bytes(c, w as u32, h as u32)) else {
+                return;
+            };
+            let over = (self.opt.vision, s.sel.is_some());
+            let drawn = match back.held.take() {
+                Some((was, prev)) if was == over => render::render_over_on(&mut pm, &prev, &fr, &self.theme, &self.fonts, &self.opt),
+                _ => render::render_on(&mut pm, &fr, &self.theme, &self.fonts, &self.opt),
+            };
+            // what changed on screen is what the frame there drew and what this one did
+            match &s.shown {
+                Some((was, prev)) if *was == over => {
+                    for r in prev.iter().chain(&drawn) {
+                        if let Some((x0, y0, x1, y1)) = render::clip(*r, w, h) {
+                            surface.damage_buffer(x0, y0, x1 - x0, y1 - y0);
+                        }
+                    }
+                }
+                _ => surface.damage_buffer(0, 0, w, h),
+            }
+            back.held = Some((over, drawn.clone()));
+            s.shown = Some((over, drawn));
+            back.buffer.attach_to(surface).is_ok()
+        } else {
+            let out = s.out.get_or_insert_with(|| Pixmap::new(w as u32, h as u32).unwrap());
+            render::render(out, &fr, &self.theme, &self.fonts, &self.opt);
+            let Ok((buffer, canvas)) = s.pool.create_buffer(w, h, w * 4, wl_shm::Format::Xrgb8888) else {
+                return;
+            };
+            render::to_bgrx(out.data(), canvas);
+            surface.damage_buffer(0, 0, w, h);
+            buffer.attach_to(surface).is_ok()
+        };
+        if attached {
+            s.viewport.set_source(0.0, 0.0, w as f64, h as f64);
+            surface.frame(qh, FrameCallbackData(surface.clone()));
             s.frame_pending = true;
             s.layer.commit();
         }
@@ -374,7 +433,7 @@ impl PointerHandler for App {
                     self.surfs[i].sel = None;
                 }
                 PointerEventKind::Motion { .. } => {
-                    let hover = self.opt.keys && render::overlay_keys_layout(self.surfs[i].out.width(), u).on_close(pos.0, pos.1);
+                    let hover = self.opt.keys && render::overlay_keys_layout(self.surfs[i].shot.width(), u).on_close(pos.0, pos.1);
                     if hover != self.opt.keys_hover {
                         self.opt.keys_hover = hover;
                         self.redraw_all(qh);
@@ -384,7 +443,7 @@ impl PointerHandler for App {
                     sel.cursor = pos;
                 }
                 PointerEventKind::Press { button, .. } if button == BTN_LEFT => {
-                    if self.opt.keys && render::overlay_keys_layout(self.surfs[i].out.width(), u).on_close(pos.0, pos.1) {
+                    if self.opt.keys && render::overlay_keys_layout(self.surfs[i].shot.width(), u).on_close(pos.0, pos.1) {
                         self.opt.keys = false;
                         self.opt.keys_hover = false;
                         self.skip_release = true;

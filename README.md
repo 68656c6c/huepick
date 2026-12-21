@@ -62,9 +62,10 @@ one you choose, one you take, or one you share to huepick from another app.
 Touch the picture for a pixel; slide to aim and lift to pick. With "Area" on, a
 drag marks an area and picks its average. An S Pen works as the mouse does on
 the desktop: hover to aim, tap for a pixel, drag for an area. Two fingers zoom
-and move the picture. A pick copies the colour in the format the chip at the top
-shows, and is kept under "History", where each colour has every format to copy
-and how the four kinds of colour vision see it.
+and move the picture. "Copy" copies the pick in the format the chip beside it
+shows and keeps it under "History", where each colour has every format to copy
+and how the four kinds of colour vision see it. "View" shows the whole picture
+as each of those sees it.
 
 The names, the codes and the card come from the same code as on the desktop.
 The app asks for no permission: Android's own picker and camera app do that

@@ -16,7 +16,7 @@ use jni::{
     sys::{jboolean, jfloat, jint},
 };
 
-use crate::{Picker, card_extent, card_margin, unpacked};
+use crate::{Picker, card_extent, card_margin, filtered, unpacked};
 
 fn picker() -> &'static Mutex<Picker> {
     static PICKER: OnceLock<Mutex<Picker>> = OnceLock::new();
@@ -154,6 +154,20 @@ pub extern "system" fn Java_io_github_x68656c6c_huepick_Native_card<'l>(
         catch_unwind(AssertUnwindSafe(|| picker().lock().unwrap_or_else(|e| e.into_inner()).card(src, &mut dst, &sel, u, copy, dark != 0))).ok()
     })();
     ints(&mut env, &drawn.unwrap_or_default())
+}
+
+/// `Native.filtered(picture, out, view)`: `picture` as a kind of colour
+/// vision sees it, into `out`, which must be its size. False when it could not.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_x68656c6c_huepick_Native_filtered<'l>(env: JNIEnv<'l>, _: JClass<'l>, picture: JObject<'l>, out: JObject<'l>, view: jint) -> jboolean {
+    let done = (|| {
+        let picture = Locked::new(&env, &picture)?;
+        let mut out = Locked::new(&env, &out)?;
+        let src = picture.pixmap()?;
+        let mut dst = out.pixmap_mut()?;
+        catch_unwind(AssertUnwindSafe(|| filtered(src, &mut dst, usize::try_from(view).unwrap_or(usize::MAX)))).ok()
+    })();
+    jboolean::from(done == Some(true))
 }
 
 /// `Native.cardExtent(u)`: the width and height `out` must have for `card`,

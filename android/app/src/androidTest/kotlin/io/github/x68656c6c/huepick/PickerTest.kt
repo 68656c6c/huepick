@@ -126,7 +126,14 @@ class PickerTest {
         touch(MotionEvent.ACTION_UP, tool, down, point)
     }
 
-    private fun picks() = History(historyFile).all()
+    /** Presses "Copy", which is what copies a pick and keeps it. */
+    private fun copy() = on { it.copyButton.performClick() }
+
+    /** What the history holds once "Copy" was pressed for what is picked, if anything is. */
+    private fun picks(): List<Pick> {
+        copy()
+        return History(historyFile).all()
+    }
 
     private fun clipboard(): String = on {
         it.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString() ?: ""
@@ -153,8 +160,9 @@ class PickerTest {
     @Test
     fun theChosenFormatIsWhatIsCopied() {
         // the chip is what a person taps; it steps hex to rgb
-        on { a -> a.findViewById<android.view.View>(android.R.id.content).let { root -> pressText(root, "HEX") } }
+        on { a -> a.findViewById<android.view.View>(android.R.id.content).let { root -> pressText(root, "hex") } }
         tap(finger, at(100f, 100f))
+        copy()
         assertEquals("rgb(58, 123, 213)", clipboard())
     }
 
@@ -261,6 +269,51 @@ class PickerTest {
     }
 
     @Test
+    fun pickingAloneCopiesNothingAndKeepsNothing() {
+        on { it.getSystemService(ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("", "nothing yet")) }
+        val before = clipboard()
+        tap(finger, at(100f, 100f))
+        assertEquals(blue, on { it.picker.pick?.first })
+        assertTrue(History(historyFile).all().isEmpty())
+        assertEquals(before, clipboard())
+        // "Copy" does both, and a second press does not keep it twice
+        copy()
+        copy()
+        assertEquals(listOf(blue), History(historyFile).all().map { it.rgb })
+        assertEquals("#3A7BD5", clipboard())
+    }
+
+    @Test
+    fun theCardIsOutOfTheWayWhileADragGoesOn() {
+        val down = SystemClock.uptimeMillis()
+        val (from, to) = at(50f, 50f) to at(150f, 150f)
+        touch(MotionEvent.ACTION_DOWN, finger, down, from)
+        assertTrue("a finger that only rests shows the card", on { it.picker.cardVisible })
+        touch(MotionEvent.ACTION_MOVE, finger, down, to)
+        assertFalse(on { it.picker.cardVisible })
+        touch(MotionEvent.ACTION_UP, finger, down, to)
+        assertTrue(on { it.picker.cardVisible })
+    }
+
+    @Test
+    fun thePictureIsShownThroughEachKindOfVisionButPickedAsItIs() {
+        fun shown() = on { it.picker.shownBitmap!!.getPixel(100, 100) and 0xffffff }
+        assertEquals(blue, shown())
+        on { it.viewChip.performClick() }
+        waitFor("the protan view") { shown() != blue }
+        // the desktop's protan for this blue, #4F83D9, to within the step its whole-screen filter works in
+        val protan = shown()
+        for (shift in listOf(16, 8, 0)) assertEquals((0x4f83d9 shr shift and 0xff).toFloat(), (protan shr shift and 0xff).toFloat(), 1f)
+        repeat(3) { on { it.viewChip.performClick() } }
+        waitFor("the grey view") { shown().let { c -> c shr 16 == c and 0xff && c shr 8 and 0xff == c and 0xff } }
+        // what is picked is the picture's own colour
+        tap(finger, at(100f, 100f))
+        assertEquals(listOf(blue), picks().map { it.rgb })
+        on { it.viewChip.performClick() }
+        waitFor("the picture as it is") { shown() == blue }
+    }
+
+    @Test
     fun whatIsNoPictureLeavesTheOneThatIsOpen() {
         val notes = File(context.cacheDir, "notes.txt").apply { writeText("not a picture") }
         on { it.startActivity(share(notes)) }
@@ -273,6 +326,7 @@ class PickerTest {
     @Test
     fun aPickIsInTheHistoryPanelAndStillThereAfterARestart() {
         tap(finger, at(300f, 100f))
+        copy()
         on { it.panel.open() }
         assertEquals(1, on { it.panel.list.adapter.count })
         scenario.recreate()

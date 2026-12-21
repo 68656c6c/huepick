@@ -235,7 +235,10 @@ class MainActivity : Activity() {
         viewChip.dress(palette, if (view != 0) Look.ON else Look.PLAIN)
     }
 
-    /** The strip says what is picked or hovered over, at the bottom unless that is what it would cover. */
+    /** The strip is under the top bar, not over the bottom one. It changes place only when the aim reaches it. */
+    private var stripFirst = false
+
+    /** The strip says what is aimed at or picked, out of the way of it. */
     private fun showStrip() {
         val d = if (picker.stripVisible) describe(picker.shownRgb) else null
         strip.show(d != null)
@@ -243,8 +246,11 @@ class MainActivity : Activity() {
         strip.say(picker.shownRgb, d)
         val gap = dpi(8f)
         val below = max(picker.barBottom, bottomEdge) + gap
-        val low = picker.aimY > picker.height - below - dpi(56f + 32f)
-        val side = Gravity.CENTER_HORIZONTAL or if (low) Gravity.TOP else Gravity.BOTTOM
+        // its own height, with room for a fingertip beside it
+        val reach = max(strip.height, dpi(56f)) + dpi(32f)
+        if (stripFirst && picker.aimY < picker.barTop + gap + reach) stripFirst = false
+        if (!stripFirst && picker.aimY > picker.height - below - reach) stripFirst = true
+        val side = Gravity.CENTER_HORIZONTAL or if (stripFirst) Gravity.TOP else Gravity.BOTTOM
         val at = strip.layoutParams as FrameLayout.LayoutParams
         if (at.gravity == side && at.topMargin == picker.barTop + gap && at.bottomMargin == below) return
         at.gravity = side
@@ -383,7 +389,11 @@ class MainActivity : Activity() {
 
     // ---- a colour goes out
 
-    private fun describe(rgb: Int): Described? = described.getOrPut(rgb and 0xffffff) { Described.parse(Native.describe(rgb)) }
+    private fun describe(rgb: Int): Described? {
+        // a drag over a photo passes thousands of colours
+        if (described.size > 1000) described.clear()
+        return described.getOrPut(rgb and 0xffffff) { Described.parse(Native.describe(rgb)) }
+    }
 
     /** Copies what is picked, in the chosen format. The history keeps what was copied, once. */
     private fun copyPick() {

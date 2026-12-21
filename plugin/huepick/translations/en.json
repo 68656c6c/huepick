@@ -8,8 +8,10 @@
   "hyprpicker_not_installed": "hyprpicker is not installed.",
   "no_color_picked": "No colour picked yet.",
   "no_history": "No colours in history yet.",
+  "other_formats": "Other formats",
+  "pick_from_screen": "Pick from screen",
   "opacity": "Opacity",
-  "recent_colors": "Recent Colours",
+  "recent_colors": "Recent colours",
   "rgb": "RGB",
   "settings": {
     "circular-swatch": {

@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -55,13 +56,11 @@ class PickerView(context: Context, private var palette: Palette, private var dar
     /** A place on the card, once it has been drawn. */
     internal val cardMiddle get() = if (cardVisible && !cardDst.isEmpty) cardDst.centerX() to cardDst.centerY() else null
 
-    /** The strip has something to say: a colour, no card that says it already, and no finger at work. */
-    val stripVisible get() = !cardOpen && info != null && !touching
+    /** The strip has something to say: a colour, and no card that says it already. It stays through a drag. */
+    val stripVisible get() = info != null && !cardVisible
 
     /** How far down the screen what is shown was aimed at. */
     val aimY get() = (live ?: pinned)?.let { s -> viewport?.toScreen(s.x, s.y)?.second } ?: 0f
-
-    private var touching = false
 
     /** This touch began on the card and has not moved off as a drag: it folds the card away. */
     private var onCard = false
@@ -156,6 +155,11 @@ class PickerView(context: Context, private var palette: Palette, private var dar
     private val bitmapPaint = Paint()
     private val cardPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val mark = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val hintBox = RectF()
+    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Type.bold
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, resources.displayMetrics)
+    }
     private val cardSrc = Rect()
     private val cardDst = RectF()
 
@@ -369,6 +373,30 @@ class PickerView(context: Context, private var palette: Palette, private var dar
         cardSrc.set(0, 0, cw, ch)
         cardDst.set(x, y, x + cw, y + ch)
         canvas.drawBitmap(c, cardSrc, cardDst, cardPaint)
+        drawHint(canvas, y + margin, y + ch - margin)
+    }
+
+    /** What a tap on the card does, in a tab on whichever of its edges, at `top` or `bottom`, faces the picture. */
+    private fun drawHint(canvas: Canvas, top: Float, bottom: Float) {
+        val d = resources.displayMetrics.density
+        val m = hintPaint.fontMetrics
+        val half = max(11f * d, (m.descent - m.ascent) / 2 + 3 * d)
+        val wide = hintPaint.measureText(HINT) / 2 + 12 * d
+        val edge = if (width > height || cardFirst) bottom else top
+        val low = height - max(barBottom, edgeBottom) - half
+        val cy = min(edge, low)
+        val cx = cardDst.centerX()
+        hintBox.set(cx - wide, cy - half, cx + wide, cy + half)
+        hintPaint.style = Paint.Style.FILL
+        hintPaint.color = palette.tint
+        canvas.drawRoundRect(hintBox, half, half, hintPaint)
+        hintPaint.style = Paint.Style.STROKE
+        hintPaint.strokeWidth = max(1f, d)
+        hintPaint.color = palette.outline
+        canvas.drawRoundRect(hintBox, half, half, hintPaint)
+        hintPaint.style = Paint.Style.FILL
+        hintPaint.color = palette.primary
+        canvas.drawText(HINT, cx - wide + 12 * d, cy - (m.ascent + m.descent) / 2, hintPaint)
     }
 
     private fun sel(a: Aim): Sel? {
@@ -431,8 +459,7 @@ class PickerView(context: Context, private var palette: Palette, private var dar
                 dragging = false
                 downX = e.x
                 downY = e.y
-                touching = true
-                onCard = cardVisible && cardDst.contains(e.x, e.y)
+                onCard = cardVisible && (cardDst.contains(e.x, e.y) || hintBox.contains(e.x, e.y))
                 if (onCard) return true
                 gesture.down(tool(e), e.x, e.y)
                 if (penButton(e)) gesture.cancel()
@@ -464,7 +491,6 @@ class PickerView(context: Context, private var palette: Palette, private var dar
             }
             MotionEvent.ACTION_POINTER_UP -> measure(e, skip = e.actionIndex)
             MotionEvent.ACTION_UP -> {
-                touching = false
                 if (onCard) {
                     onCard = false
                     cardOpen = false
@@ -493,7 +519,6 @@ class PickerView(context: Context, private var palette: Palette, private var dar
             MotionEvent.ACTION_CANCEL -> {
                 gesture.cancel()
                 gesture.up()
-                touching = false
                 onCard = false
                 transforming = false
                 dragging = false
@@ -558,6 +583,8 @@ class PickerView(context: Context, private var palette: Palette, private var dar
     }
 
     companion object {
+        private const val HINT = "tap to shrink"
+
         /** The card's size in its own units, for one pixel and with all three area rows: `card_size` in the core. */
         private const val FRAME_MS = 8L
         const val CARD_W = 404f

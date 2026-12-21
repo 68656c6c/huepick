@@ -48,11 +48,11 @@ Panel:
 | ------- | -------- |
 | Colour area, hue and alpha sliders | Fine-tune the selected colour and its opacity. |
 | Preview swatch | Shows the current colour. A checkerboard shows through when the opacity is below 100%. |
-| Main format row | Editable fields for the format set in `main-colorspace`: `HEX`, `R` `G` `B`, `H` `S` `L` or `L` `C` `H`, each with `A`. Press Enter to apply a field. |
-| Eyedropper button | Closes the panel, lets you pick a colour from the screen, then reopens the panel with it. |
+| Main format row | Editable fields for the format set in `main-colorspace`: `HEX`, `R` `G` `B`, `H` `S` `L` or `OKLCH`, each with `A`. Press Enter to apply a field. |
+| "Pick from screen" | Closes the panel, lets you pick a colour from the screen, then reopens the panel with it. |
 | Copy button | Copies the current colour in the main format, including alpha when it is below 100%. |
 | Recent colours | Click a swatch to restore its colour and opacity. |
-| Other three formats | Below the recent colours, each with an editable text field and its own copy button. |
+| Other three formats | On the right, each with an editable text field and its own copy button. |
 
 The colour you started from is added to the history when you begin editing it in the panel.
 

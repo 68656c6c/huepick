@@ -292,8 +292,10 @@ class PickerTest {
         assertTrue("a finger that only rests shows the card", on { it.picker.cardVisible })
         touch(MotionEvent.ACTION_MOVE, finger, down, to)
         assertFalse(on { it.picker.cardVisible })
+        assertTrue("the strip stands in for it", stripShown())
         touch(MotionEvent.ACTION_UP, finger, down, to)
         assertTrue(on { it.picker.cardVisible })
+        assertFalse(stripShown())
     }
 
     private fun stripShown() = on { it.strip.visibility == android.view.View.VISIBLE }
@@ -303,7 +305,6 @@ class PickerTest {
         val down = SystemClock.uptimeMillis()
         touch(MotionEvent.ACTION_DOWN, finger, down, at(100f, 100f))
         assertFalse("no card under a finger that has just landed", on { it.picker.cardVisible })
-        assertFalse(stripShown())
         touch(MotionEvent.ACTION_UP, finger, down, at(100f, 100f))
         assertFalse(on { it.picker.cardVisible })
         assertTrue(stripShown())
@@ -323,6 +324,53 @@ class PickerTest {
         inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         waitFor("the strip to go") { !stripShown() }
     }
+
+    @Test
+    fun theStripFollowsADrag() {
+        fun said() = on { it.strip.contentDescription.toString() }
+        val down = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, finger, down, at(100f, 100f))
+        // one strip through all of it: nothing on it is made anew
+        fun parts() = on { a -> listOf(a.strip.background) + (0 until a.strip.childCount).flatMap { i -> a.strip.getChildAt(i).let { v -> listOf(v, v.background) } } }
+        val made = parts()
+        for ((x, hex) in listOf(120f to "#3A7BD5", 300f to "#E94F37", 90f to "#3A7BD5")) {
+            touch(MotionEvent.ACTION_MOVE, finger, down, at(x, 100f))
+            waitFor("the strip to say $hex") { stripShown() && hex in said() }
+        }
+        touch(MotionEvent.ACTION_UP, finger, down, at(90f, 100f))
+        assertTrue(stripShown())
+        for ((was, now) in made zip parts()) org.junit.Assert.assertSame(was, now)
+        // an area as it grows: from all blue to blue and red
+        on { it.picker.areaMode = true }
+        touch(MotionEvent.ACTION_DOWN, finger, down, at(100f, 100f))
+        touch(MotionEvent.ACTION_MOVE, finger, down, at(150f, 150f))
+        waitFor("the area to be blue") { stripShown() && "#3A7BD5" in said() }
+        touch(MotionEvent.ACTION_MOVE, finger, down, at(300f, 150f))
+        waitFor("the area to be mixed") { "#3A7BD5" !in said() }
+        touch(MotionEvent.ACTION_UP, finger, down, at(300f, 150f))
+    }
+
+    @Test
+    fun theStripKeepsOutOfTheWayOfADrag() {
+        val (w, h) = on { it.picker.width.toFloat() to it.picker.height.toFloat() }
+        // zoomed in far enough that the picture reaches under the bars
+        val down = SystemClock.uptimeMillis()
+        val second = MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+        touch(MotionEvent.ACTION_DOWN, finger, down, w / 2 - 50 to h / 2)
+        touch(second, finger, down, w / 2 - 50 to h / 2, w / 2 + 50 to h / 2)
+        touch(MotionEvent.ACTION_MOVE, finger, down, w / 2 - 200 to h / 2, w / 2 + 200 to h / 2)
+        touch(MotionEvent.ACTION_UP, finger, down, w / 2 - 200 to h / 2)
+
+        touch(MotionEvent.ACTION_DOWN, finger, down, w / 2 to h / 2)
+        for (f in listOf(0.6f, 0.7f, 0.8f, 0.85f, 0.8f, 0.5f, 0.3f, 0.15f, 0.2f)) {
+            touch(MotionEvent.ACTION_MOVE, finger, down, w / 2 to h * f)
+            inst.waitForIdleSync()
+            waitFor("the strip to clear the finger at $f") { on { stripClear(it, h * f) } }
+        }
+        touch(MotionEvent.ACTION_UP, finger, down, w / 2 to h * 0.2f)
+    }
+
+    private fun stripClear(a: MainActivity, y: Float) = a.strip.visibility == android.view.View.VISIBLE && (y < a.strip.top || y > a.strip.bottom)
 
     @Test
     fun aTapOnTheCardFoldsItAndPicksNothing() {

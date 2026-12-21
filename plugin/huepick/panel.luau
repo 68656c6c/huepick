@@ -3,7 +3,14 @@
 local SERVICE = "68656c6c/huepick:service"
 local color = require("./color.luau")
 local picker = require("./picker.luau")
-local SWATCH_SIZE = 32
+-- Two columns: what the colour is on the left, what it is called and how else
+-- it is written on the right. With the gap and the panel's own padding they
+-- make up the width in plugin.toml.
+local LEFT = 400
+local RIGHT = 328
+local COLUMN_GAP = 24
+-- twelve of them, the whole history, fill the left column
+local SWATCH_SIZE = 28
 
 local showCloseBtn = true
 local waitingForPanelPick = false
@@ -81,8 +88,17 @@ local function renderTitlebar()
   local header = {
     ui.label({ text = tr("color_picker"), fontSize = 18, fontWeight = "bold", color = "primary", flexGrow = 1 }),
   }
+  table.insert(
+    header,
+    ui.button({
+      glyph = "color-picker",
+      text = tr("pick_from_screen"),
+      controlSize = "sm",
+      onClick = "onPickClickedFromPanel",
+    })
+  )
   if showCloseBtn then
-    table.insert(header, ui.button({ glyph = "close", onClick = "onCloseClicked" }))
+    table.insert(header, ui.button({ glyph = "close", controlSize = "sm", onClick = "onCloseClicked" }))
   end
   return ui.row({ align = "center", justify = "space_between", gap = 8 }, header)
 end
@@ -113,7 +129,7 @@ function renderRecent()
   for i = 1, #recent do
     table.insert(items, renderRecentItem(recent[i].hex, i))
   end
-  return ui.row({ gap = 6, align = "center" }, items)
+  return ui.row({ gap = 5, align = "center" }, items)
 end
 
 local function renderParamPart(labelStr, valStr, keyStr, submitFunc, flexRatio)
@@ -128,18 +144,20 @@ local function renderParamPart(labelStr, valStr, keyStr, submitFunc, flexRatio)
   })
 end
 
-local function renderColorspaceColumn(name: string, value, onSubmit, onCopy, keySuffix)
-  return ui.column({ gap = 4, flexGrow = 1 }, {
-    ui.label({ text = name, fontSize = 14, color = "on_surface_variant" }),
-    ui.row({ gap = 8, align = "center" }, {
-      ui.input({
-        key = name .. "-input-" .. keySuffix,
-        value = value:match("%((.-)%)") or value,
-        flexGrow = 1,
-        onSubmit = onSubmit,
-      }),
-      ui.button({ glyph = "copy", variant = "ghost", controlSize = "md", onClick = onCopy }),
+-- One of the other formats: its name, a field and a button to copy it.
+local function renderColorspaceLine(name: string, value, onSubmit, onCopy, keySuffix)
+  return ui.row({ gap = 8, align = "center" }, {
+    ui.row({ width = 52, align = "center" }, {
+      ui.label({ text = name, fontSize = 12, color = "on_surface_variant" }),
     }),
+    ui.input({
+      key = name .. "-input-" .. keySuffix,
+      value = value:match("%((.-)%)") or value,
+      controlSize = "sm",
+      flexGrow = 1,
+      onSubmit = onSubmit,
+    }),
+    ui.button({ glyph = "copy", variant = "ghost", controlSize = "sm", onClick = onCopy }),
   })
 end
 
@@ -150,10 +168,6 @@ local function buildColorspaceRow(inputs, copyAction, isPrimary)
   end
 
   if isPrimary then
-    table.insert(
-      children,
-      ui.button({ glyph = "color-picker", variant = "default", controlSize = "md", onClick = "onPickClickedFromPanel" })
-    )
     table.insert(children, ui.button({ glyph = "copy", variant = "primary", controlSize = "md", onClick = copyAction }))
   else
     table.insert(children, ui.button({ glyph = "copy", variant = "ghost", onClick = copyAction }))
@@ -235,7 +249,7 @@ colorspaces = {
           row,
         })
       else
-        return renderColorspaceColumn("HEX", color.formatHex(current, opacity), "onSubmitHex", "onCopyHex", keySuffix)
+        return renderColorspaceLine("HEX", color.formatHex(current, opacity), "onSubmitHex", "onCopyHex", keySuffix)
       end
     end,
   },
@@ -290,7 +304,7 @@ colorspaces = {
           row,
         })
       else
-        return renderColorspaceColumn(
+        return renderColorspaceLine(
           "RGB(A)",
           color.formatRgb(current, opacity),
           "onSubmitRgb",
@@ -353,7 +367,7 @@ colorspaces = {
           row,
         })
       else
-        return renderColorspaceColumn(
+        return renderColorspaceLine(
           "HSL(A)",
           color.formatHsl(current, opacity),
           "onSubmitHsl",
@@ -371,33 +385,20 @@ colorspaces = {
         render()
       end
     end,
-    submitParts = function(part, newValue)
-      local current = getSelectedColor()
-      local num = tonumber(newValue)
-      if not current or not num or num < 0 then
-        return
-      end
-      local l, c, h = color.hexToOklch(current)
-      if part == "L" then
-        l = math.min(num, 1)
-      elseif part == "C" then
-        c = math.min(num, 0.5)
-      elseif part == "H" then
-        h = math.min(num, 360)
-      end
-      setSelected(color.oklchToHex(l, c, h), getSelectedOpacity())
-    end,
     copy = function()
       processCopy(color.formatOklch)
     end,
     render = function(current, opacity, keySuffix, isPrimary)
       if isPrimary then
-        local l, c, h = color.oklchParts(current)
         local a = tostring(math.floor(opacity * 100 + 0.5)) .. "%"
         local inputs = {
-          renderParamPart("L", l, "L-ok-" .. keySuffix, "onSubmitOklchL"),
-          renderParamPart("C", c, "C-ok-" .. keySuffix, "onSubmitOklchC"),
-          renderParamPart("H", h, "H-ok-" .. keySuffix, "onSubmitOklchH"),
+          -- three decimals do not fit in a field each
+          ui.input({
+            key = "OKLCH-input-" .. keySuffix,
+            value = table.concat({ color.oklchParts(current) }, " "),
+            flexGrow = 2,
+            onSubmit = "onSubmitOklch",
+          }),
           renderParamPart("A", a, "A-oklch-" .. keySuffix, "onOpacityInputSubmit", 1.25),
         }
 
@@ -406,7 +407,7 @@ colorspaces = {
           buildColorspaceRow(inputs, "onCopyOklch", true),
         })
       else
-        return renderColorspaceColumn(
+        return renderColorspaceLine(
           "OKLCH",
           color.formatOklch(current, opacity),
           "onSubmitOklch",
@@ -454,16 +455,6 @@ function onSubmitHslS(val)
 end
 function onSubmitHslL(val)
   colorspaces.hsl.submitParts("L", val)
-end
-
-function onSubmitOklchL(val)
-  colorspaces.oklch.submitParts("L", val)
-end
-function onSubmitOklchC(val)
-  colorspaces.oklch.submitParts("C", val)
-end
-function onSubmitOklchH(val)
-  colorspaces.oklch.submitParts("H", val)
 end
 
 function onCopyHex()
@@ -523,14 +514,19 @@ local function ensureInfo(current)
   if infoHex == hex then
     return
   end
+  -- the last answer stays up until the next one: without it the panel would
+  -- change its height at every step of a drag
   infoHex = hex
-  info = nil
   if not inFlight then
     request(hex)
   end
 end
 
 local VISIONS = { "protan", "deutan", "tritan", "achroma" }
+
+local function renderHeading(key)
+  return ui.label({ text = tr(key), fontSize = 12, color = "primary", fontWeight = "bold" })
+end
 
 local function renderNameBlock()
   if info == nil then
@@ -548,7 +544,8 @@ local function renderNameBlock()
       local isMine = v == mine
       local labelText = tr("vision." .. v)
       if isMine then
-        labelText = labelText .. " · " .. tr("yours")
+        -- in place of the explanation, which the person it is about can do without
+        labelText = (labelText:match("^[^,]+") or labelText) .. " · " .. tr("yours")
       end
       table.insert(
         rows,
@@ -561,31 +558,36 @@ local function renderNameBlock()
             border = isMine and "primary" or "outline_variant",
             tooltip = s.hex,
           }),
-          ui.label({
-            text = labelText,
-            fontSize = 12,
-            width = 170,
-            color = isMine and "primary" or "on_surface_variant",
-            fontWeight = isMine and "bold" or "normal",
+          -- a label takes only the width of its text; the row around it is what lines the names up
+          ui.row({ width = 116, align = "center" }, {
+            ui.label({
+              text = labelText,
+              fontSize = 12,
+              maxWidth = 116,
+              maxLines = 1,
+              color = isMine and "primary" or "on_surface_variant",
+              fontWeight = isMine and "bold" or "normal",
+            }),
           }),
-          ui.label({ text = s.name .. " · " .. s.plain, fontSize = 12, flexGrow = 1, maxLines = 1 }),
+          ui.label({ text = s.name .. " · " .. s.plain, fontSize = 12, maxWidth = RIGHT - 150, maxLines = 1 }),
         })
       )
     end
   end
 
   return ui.column({ gap = 6 }, {
-    ui.label({ text = info.name, fontSize = 20, fontWeight = "bold", maxLines = 2 }),
+    ui.label({ text = info.name, fontSize = 20, fontWeight = "bold", maxWidth = RIGHT, maxLines = 1 }),
     ui.label({
       text = info.plain .. " · " .. tr("nearest_to", {
         hex = info.name_hex or "",
         de = string.format("%.1f", tonumber(info.delta_e) or 0),
       }),
       fontSize = 12,
+      maxWidth = RIGHT,
       color = "on_surface_variant",
     }),
-    ui.label({ text = tr("looks_like"), fontSize = 12, color = "primary", fontWeight = "bold" }),
-    ui.column({ gap = 4 }, rows),
+    renderHeading("looks_like"),
+    ui.column({ gap = 6 }, rows),
   })
 end
 --==============================================
@@ -597,9 +599,9 @@ function render()
   local opacity = getSelectedOpacity()
 
   if current == nil then
-    panel.render(ui.column({ gap = 12, padding = 16 }, {
+    panel.render(ui.column({ gap = 12 }, {
       renderTitlebar(),
-      ui.label({ text = tr("no_color_picked"), padding = { top = 8 } }),
+      ui.label({ text = tr("no_color_picked") }),
       renderRecent(),
     }))
     return
@@ -633,33 +635,35 @@ function render()
     end
   end
 
+  local formats = { renderHeading("other_formats") }
+  for _, k in ipairs(secondaryKeys) do
+    table.insert(formats, colorspaces[k].render(current, opacity, keySuffix, false))
+  end
+
   panel.render(ui.column({ gap = 12 }, {
     renderTitlebar(),
-
-    ui.colorPicker({
-      width = 380,
-      value = color.formatHex(current, opacity),
-      alpha = true,
-      inputs = "none",
-      onChange = function(c)
-        applyPickerColor(c, false)
-      end,
-      onChangeEnd = function(c)
-        applyPickerColor(c, true)
-      end,
+    ui.row({ gap = COLUMN_GAP, align = "start" }, {
+      ui.column({ width = LEFT, gap = 12 }, {
+        ui.colorPicker({
+          width = LEFT,
+          value = color.formatHex(current, opacity),
+          alpha = true,
+          inputs = "none",
+          onChange = function(c)
+            applyPickerColor(c, false)
+          end,
+          onChangeEnd = function(c)
+            applyPickerColor(c, true)
+          end,
+        }),
+        primaryObj.render(current, opacity, keySuffix, true),
+        ui.column({ gap = 6 }, { renderHeading("recent_colors"), renderRecent() }),
+      }),
+      ui.column({ width = RIGHT, gap = 16 }, {
+        renderNameBlock(),
+        ui.column({ gap = 6 }, formats),
+      }),
     }),
-
-    primaryObj.render(current, opacity, keySuffix, true),
-
-    renderNameBlock(),
-
-    renderRecent(),
-
-    ui.row({ gap = 12 }, {
-      colorspaces[secondaryKeys[1]].render(current, opacity, keySuffix, false),
-      colorspaces[secondaryKeys[2]].render(current, opacity, keySuffix, false),
-    }),
-    colorspaces[secondaryKeys[3]].render(current, opacity, keySuffix, false),
   }))
 end
 

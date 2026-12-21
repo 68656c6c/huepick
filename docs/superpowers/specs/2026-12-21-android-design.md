@@ -217,7 +217,8 @@ Where the owner, on using it, asked for something else than the above:
   history.
 - The card does not come up by itself. A pick shows a strip with the colour,
   its name and its hex; "details" on it opens the card, and a tap on the card
-  or back folds it away. The card is also out of the way while a drag goes on.
+  or back folds it away, as a tab on its edge says. During a drag the card is out
+  of the way and the strip follows the colour.
 - The card marks no copy format here: the mark looked like a button.
 - The picture, the loupe and the marked vision row all follow "view".
 - From Android 12 the colours come from the phone's wallpaper. All text is in

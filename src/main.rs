@@ -34,7 +34,7 @@ usage:
 
 #[cfg(windows)]
 const USAGE_PLATFORM: &str = "\
-  huepick tray                      stay in the tray: Win+Alt+C picks, Win+Alt+N
+  huepick tray                      stay in the tray: win+alt+c picks, win+alt+n
                                     toggles the companion; what a double click starts
 ";
 #[cfg(not(windows))]
@@ -44,7 +44,7 @@ const USAGE_OPTIONS: &str = "
 options:
   --json            print the full description on pick
   -a, --autocopy    copy the colour to the clipboard, as the card marks it
-  --copy hex|rgb|hsl|oklch   what to copy (default: the last choice; Alt cycles it)
+  --copy hex|rgb|hsl|oklch   what to copy (default: the last choice; Tab cycles it)
   --list full|bestof   name list (default full: about 32,000 names)
   --vision normal|protan|deutan|tritan|achroma   start in a simulated view
   --severity <0..1> strength of the simulation (default 1)
@@ -73,7 +73,7 @@ pub struct Args {
 
 impl Args {
     pub fn options(&self) -> render::Options {
-        render::Options { list: self.list, severity: self.severity, vision: self.vision, radius_scale: self.radius_scale, copy: self.copy, keys: false, keys_hover: false }
+        render::Options { list: self.list, severity: self.severity, vision: self.vision, radius_scale: self.radius_scale, copy: self.copy, mark_copy: true, keys: false, keys_hover: false }
     }
 }
 
@@ -220,7 +220,7 @@ fn main() -> ExitCode {
                     platform::copy(&format.value(c));
                 }
                 if args.json {
-                    println!("{}", colour::describe_json(c, args.list, args.severity));
+                    println!("{}", colour::picked_json(c, args.list, args.severity, format));
                 } else {
                     println!("{}", colour::hex(c));
                 }

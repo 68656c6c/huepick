@@ -7,7 +7,7 @@ shows how it looks to each type of colour blindness.
 
 Click for a pixel or drag for an area. The card gives the nearest of ~32,000
 colour names, HEX/RGB/HSL/OKLCH, and the colour as protan, deutan, tritan and
-greyscale eyes see it. Tab shows the whole screen through each of those. Text
+greyscale eyes see it. Alt shows the whole screen through each of those. Text
 is set in Atkinson Hyperlegible Next, which ships inside huepick; `--font` or a
 `font =` line in the theme file picks another.
 
@@ -35,15 +35,15 @@ huepick describe '#3a7bd5'   # describe without picking
 huepick companion            # toggle a chip by the pointer that names the colour under it
 ```
 
-Keys: click or Enter picks, drag samples an area, scroll resizes, Tab changes
-the view, Alt cycles what gets copied (hex, RGB, HSL, OKLCH; remembered), Esc
+Keys: click or Enter picks, drag samples an area, scroll resizes, Alt changes
+the view, Tab cycles what gets copied (hex, RGB, HSL, OKLCH; remembered), Esc
 or right click cancels, and ? shows them all. `huepick keys` shows the same
 card on its own; drag it anywhere, close it with Esc or its ×.
 
 ## Windows
 
-Each release has one `.exe`. Double click it for a tray icon: Win+Alt+C picks
-and copies, Win+Alt+N toggles the companion, and its menu can start it with
+Each release has one `.exe`. Double click it for a tray icon: win+alt+c picks
+and copies, win+alt+n toggles the companion, and its menu can start it with
 Windows. From a terminal it takes the commands above. The card takes the accent
 colour and light or dark mode from Windows; `%APPDATA%\huepick\theme.conf`
 overrides them. Check a download against `SHA256SUMS`, or that this repo's CI
@@ -57,11 +57,13 @@ gh attestation verify huepick-<version>-x86_64-windows.exe --repo 68656c6c/huepi
 
 ![The app picking a pixel, picking an area, and a colour in its history](docs/android.png)
 
-Picks from a picture you choose, take, or share to huepick from another app,
+Picks from a picture you open, take, or share to huepick from another app,
 and asks for no permission. Touch for a pixel, or drag with "area" on for an
 average; an S Pen hovers, taps and drags as the mouse does. Two fingers zoom.
-"copy" copies the pick and keeps it in the history; "view" shows the picture as
-each kind of colour vision sees it. Names, codes and the card are the desktop's.
+A pick shows its name and code, and "details" opens the desktop's card; a tap on
+the card closes it. "copy" copies the pick and keeps it in the history; "view"
+shows the picture as each kind of colour vision sees it. The colours follow your
+wallpaper from Android 12.
 Pictures over 4096 pixels are scaled down, and all are read as sRGB.
 
 Each release has an `.apk`. To build one: `nix develop .#android`, then
@@ -81,7 +83,7 @@ moving to it means uninstalling once.
 huepick and shows the name in its panel. The package installs it to
 `share/noctalia-plugins` for use as a `path` plugin source, and
 `share/huepick/theme.conf.template` as a user template so the card follows the
-shell's colours.
+shell's colours. A pick from it copies the format its card marks.
 
 ## Note
 

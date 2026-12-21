@@ -28,6 +28,14 @@ pub struct Theme {
     pub font_family: Option<String>,
 }
 
+/// The font the card is set in, for text drawn beside it by something else.
+/// Variable: its `wght` axis is set to 400 for text and `BOLD` for headings.
+pub fn body_font() -> &'static [u8] {
+    ATKINSON
+}
+
+pub const BOLD: f32 = 650.0;
+
 impl Default for Theme {
     fn default() -> Self {
         Theme {
@@ -136,7 +144,7 @@ impl Fonts {
         let found = |bold: bool, weight: f32| family.and_then(|f| find(f, bold)).and_then(|p| load(&p, weight));
         let embedded = |weight: f32| at_weight(ATKINSON.to_vec(), weight).expect("embedded font");
         let body = found(false, 400.0).unwrap_or_else(|| embedded(400.0));
-        let bold = found(true, 650.0).unwrap_or_else(|| embedded(650.0));
+        let bold = found(true, BOLD).unwrap_or_else(|| embedded(BOLD));
         Fonts { label: Face::new(label), body: Face::new(body), bold: Face::new(bold), cache: Cache::default() }
     }
 }

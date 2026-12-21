@@ -216,7 +216,7 @@ pub fn hex(rgb: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
 }
 
-/// What a pick copies to the clipboard. The overlay cycles it with Alt and
+/// What a pick copies to the clipboard. The overlay cycles it with Tab and
 /// remembers it between runs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CopyFormat {
@@ -422,6 +422,14 @@ pub fn describe_json(rgb: [u8; 3], list: NameList, severity: f32) -> String {
     )
 }
 
+/// `describe_json` of a colour that was picked, with what the card marked to
+/// be copied: whoever does the copying copies that.
+pub fn picked_json(rgb: [u8; 3], list: NameList, severity: f32, copy: CopyFormat) -> String {
+    let mut out = describe_json(rgb, list, severity);
+    out.pop();
+    out + &format!(",\"copy\":{{\"format\":\"{}\",\"value\":\"{}\"}}}}", copy.label(), json_escape(&copy.value(rgb)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -483,6 +491,14 @@ mod tests {
             f = f.next();
         }
         assert_eq!(f, CopyFormat::Hex);
+    }
+
+    #[test]
+    fn a_pick_says_what_its_card_marked() {
+        let c = [0x3a, 0x7b, 0xd5];
+        let plain = describe_json(c, NameList::BestOf, 1.0);
+        let picked = picked_json(c, NameList::BestOf, 1.0, CopyFormat::Hsl);
+        assert_eq!(picked, format!("{},\"copy\":{{\"format\":\"hsl\",\"value\":\"hsl(215, 65%, 53%)\"}}}}", &plain[..plain.len() - 1]));
     }
 
     #[test]

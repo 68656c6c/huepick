@@ -40,8 +40,31 @@ class PickerView(context: Context, private var palette: Palette, private var dar
     /** The picture that is picked from. */
     val pictureBitmap get() = picture
 
-    /** The card is on the screen: there is something to show, and no drag that it would be in the way of. */
-    val cardVisible get() = info != null && !dragging
+    /** The person asked for the card. Picking alone does not bring it up: `MainActivity` shows a strip that does. */
+    var cardOpen = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+            onCardChange?.invoke()
+        }
+
+    /** The card is on the screen: it was asked for, there is something to show, and no drag that it would be in the way of. */
+    val cardVisible get() = cardOpen && info != null && !dragging
+
+    /** A place on the card, once it has been drawn. */
+    internal val cardMiddle get() = if (cardVisible && !cardDst.isEmpty) cardDst.centerX() to cardDst.centerY() else null
+
+    /** The strip has something to say: a colour, no card that says it already, and no finger at work. */
+    val stripVisible get() = !cardOpen && info != null && !touching
+
+    /** How far down the screen what is shown was aimed at. */
+    val aimY get() = (live ?: pinned)?.let { s -> viewport?.toScreen(s.x, s.y)?.second } ?: 0f
+
+    private var touching = false
+
+    /** This touch began on the card and has not moved off as a drag: it folds the card away. */
+    private var onCard = false
 
     /** The picture as drawn, when that is not the picture itself: through a kind of colour vision. */
     private var view: Bitmap? = null
@@ -57,8 +80,11 @@ class PickerView(context: Context, private var palette: Palette, private var dar
     /** Called when a card comes up or goes away, for the back gesture. */
     var onCardChange: (() -> Unit)? = null
 
-    /** Which format the card marks as the one a pick copies: an index into the core's four. */
-    var copy = 0
+    /** Called when the colour shown, or whether one is, may have changed. */
+    var onShown: (() -> Unit)? = null
+
+    /** The kind of colour vision the card is drawn for, as `Native.filtered` counts them. */
+    var vision = 0
         set(value) {
             field = value
             refresh()
@@ -159,7 +185,9 @@ class PickerView(context: Context, private var palette: Palette, private var dar
         live = null
         pinned = null
         info = null
+        cardOpen = false
         onCardChange?.invoke()
+        onShown?.invoke()
         invalidate()
     }
 
@@ -174,6 +202,7 @@ class PickerView(context: Context, private var palette: Palette, private var dar
         if (pinned == null) return false
         pinned = null
         pick = null
+        cardOpen = false
         refresh()
         onCardChange?.invoke()
         return true
@@ -237,11 +266,12 @@ class PickerView(context: Context, private var palette: Palette, private var dar
         info = if (s == null || b == null || c == null) {
             null
         } else {
-            Native.card(b, c, s.x, s.y, s.ax, s.ay, s.area, scaleFor(s), copy, dark)?.takeIf { it.size >= 8 }
+            Native.card(b, c, s.x, s.y, s.ax, s.ay, s.area, scaleFor(s), vision, dark)?.takeIf { it.size >= 8 }
         }
         lastAsked = SystemClock.uptimeMillis()
         lastCost = lastAsked - began
         invalidate()
+        onShown?.invoke()
     }
 
     private fun scaleFor(s: Sel) = if (s.area) uArea else uPoint
@@ -401,11 +431,15 @@ class PickerView(context: Context, private var palette: Palette, private var dar
                 dragging = false
                 downX = e.x
                 downY = e.y
+                touching = true
+                onCard = cardVisible && cardDst.contains(e.x, e.y)
+                if (onCard) return true
                 gesture.down(tool(e), e.x, e.y)
                 if (penButton(e)) gesture.cancel()
                 follow()
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
+                onCard = false
                 // a second finger: this touch moves the picture, and picks nothing
                 gesture.cancel()
                 transforming = true
@@ -416,6 +450,12 @@ class PickerView(context: Context, private var palette: Palette, private var dar
                 if (transforming) {
                     transform(e)
                 } else {
+                    if (onCard) {
+                        if (hypot(e.x - downX, e.y - downY) <= slop) return true
+                        // a drag that sets out from the card is a drag like any other
+                        onCard = false
+                        gesture.down(tool(e), downX, downY)
+                    }
                     // a drag has the whole picture to itself: the card is back when it ends
                     if (hypot(e.x - downX, e.y - downY) > slop) dragging = true
                     if (penButton(e)) gesture.cancel() else gesture.move(e.x, e.y)
@@ -424,6 +464,13 @@ class PickerView(context: Context, private var palette: Palette, private var dar
             }
             MotionEvent.ACTION_POINTER_UP -> measure(e, skip = e.actionIndex)
             MotionEvent.ACTION_UP -> {
+                touching = false
+                if (onCard) {
+                    onCard = false
+                    cardOpen = false
+                    onShown?.invoke()
+                    return true
+                }
                 val picked = if (transforming) Aim.None else gesture.up()
                 if (transforming) gesture.up()
                 transforming = false
@@ -446,6 +493,8 @@ class PickerView(context: Context, private var palette: Palette, private var dar
             MotionEvent.ACTION_CANCEL -> {
                 gesture.cancel()
                 gesture.up()
+                touching = false
+                onCard = false
                 transforming = false
                 dragging = false
                 follow()

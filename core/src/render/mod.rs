@@ -127,6 +127,9 @@ pub struct Options {
     pub radius_scale: f32,
     /// Marked on the card; what a pick copies.
     pub copy: CopyFormat,
+    /// Whether the card marks it. A touch screen has a button for copying,
+    /// and there the mark would look like another one.
+    pub mark_copy: bool,
     /// The key reference is up, over the overlay.
     pub keys: bool,
     /// The pointer is on the key reference's close button.
@@ -237,7 +240,7 @@ fn draw(out: &mut PixmapMut, fr: &Frame, plan: Option<Plan>, theme: &Theme, font
     // a simulated view says so, in a pill like noctalia's toasts
     if opt.vision != Vision::Normal {
         let t = bold(14.0);
-        let msg = format!("Viewing as {}", vision_name(opt.vision));
+        let msg = format!("viewing as {}", vision_name(opt.vision));
         let tw = t.width(&msg);
         let (px, py) = (16.0 * u, 16.0 * u);
         drawn.push(rect(px, py, tw + 32.0 * u, 36.0 * u));
@@ -331,7 +334,7 @@ mod tests {
     use crate::test_shot;
 
     fn options() -> Options {
-        Options { list: NameList::BestOf, severity: 1.0, vision: Vision::Normal, radius_scale: 1.0, copy: CopyFormat::Hex, keys: false, keys_hover: false }
+        Options { list: NameList::BestOf, severity: 1.0, vision: Vision::Normal, radius_scale: 1.0, copy: CopyFormat::Hex, mark_copy: true, keys: false, keys_hover: false }
     }
 
     /// The picker draws each frame over what a buffer last held, which with

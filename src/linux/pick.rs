@@ -418,11 +418,11 @@ impl KeyboardHandler for App {
                 self.opt.keys = !self.opt.keys;
                 self.redraw_all(qh);
             }
-            Keysym::Tab => {
+            Keysym::Alt_L | Keysym::Alt_R => {
                 self.opt.vision = self.opt.vision.next();
                 self.redraw_all(qh);
             }
-            Keysym::Alt_L | Keysym::Alt_R => {
+            Keysym::Tab => {
                 self.opt.copy = self.opt.copy.next();
                 self.opt.copy.save();
                 self.redraw_all(qh);

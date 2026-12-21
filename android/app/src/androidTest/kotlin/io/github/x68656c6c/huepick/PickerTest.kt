@@ -285,6 +285,7 @@ class PickerTest {
 
     @Test
     fun theCardIsOutOfTheWayWhileADragGoesOn() {
+        on { it.picker.cardOpen = true }
         val down = SystemClock.uptimeMillis()
         val (from, to) = at(50f, 50f) to at(150f, 150f)
         touch(MotionEvent.ACTION_DOWN, finger, down, from)
@@ -293,6 +294,98 @@ class PickerTest {
         assertFalse(on { it.picker.cardVisible })
         touch(MotionEvent.ACTION_UP, finger, down, to)
         assertTrue(on { it.picker.cardVisible })
+    }
+
+    private fun stripShown() = on { it.strip.visibility == android.view.View.VISIBLE }
+
+    @Test
+    fun aPickBringsUpTheStripAndTheCardOnlyWhenAsked() {
+        val down = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, finger, down, at(100f, 100f))
+        assertFalse("no card under a finger that has just landed", on { it.picker.cardVisible })
+        assertFalse(stripShown())
+        touch(MotionEvent.ACTION_UP, finger, down, at(100f, 100f))
+        assertFalse(on { it.picker.cardVisible })
+        assertTrue(stripShown())
+        assertTrue(on { it.strip.contentDescription.toString() }.startsWith("Soothing Sapphire, blue, #3A7BD5"))
+
+        on { it.strip.performClick() }
+        assertTrue(on { it.picker.cardVisible })
+        assertFalse(stripShown())
+        // it was asked for: the next pick leaves it up
+        tap(finger, at(300f, 60f))
+        assertEquals(red, on { it.picker.shownRgb })
+        assertTrue(on { it.picker.cardVisible })
+        // back folds it into the strip, and then takes the pick away
+        inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        waitFor("the card to fold") { stripShown() }
+        assertTrue(on { it.picker.hasCard })
+        inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        waitFor("the strip to go") { !stripShown() }
+    }
+
+    @Test
+    fun aTapOnTheCardFoldsItAndPicksNothing() {
+        tap(finger, at(100f, 100f))
+        on { it.strip.performClick() }
+        inst.waitForIdleSync()
+        waitFor("the card to be drawn") { on { it.picker.cardMiddle != null } }
+        tap(finger, on { it.picker.cardMiddle!! })
+        assertFalse(on { it.picker.cardVisible })
+        assertTrue(stripShown())
+        assertEquals(blue, on { it.picker.pick?.first })
+        // a drag that sets out from it picks where it ends
+        on { it.strip.performClick() }
+        drag(finger, on { it.picker.cardMiddle!! }, at(300f, 60f))
+        assertEquals(red, on { it.picker.pick?.first })
+    }
+
+    @Test
+    fun atMostOneButtonStandsOut() {
+        fun main() = on { a ->
+            val found = ArrayList<String>()
+            fun walk(v: android.view.View) {
+                if (v is android.widget.TextView && v.tag == Look.MAIN) found += v.text.toString()
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            walk(a.findViewById(android.R.id.content))
+            found.toList()
+        }
+        assertEquals(emptyList<String>(), main())
+        on { a -> pressText(a.findViewById(android.R.id.content), "area: off") }
+        on { it.viewChip.performClick() }
+        tap(finger, at(100f, 100f))
+        assertEquals(listOf("copy"), main())
+    }
+
+    @Test
+    fun clearingTheHistoryAsksFirst() {
+        tap(finger, at(100f, 100f))
+        copy()
+        on { it.panel.open() }
+        fun press(text: String) = on { it.panel.confirm!!.window!!.decorView.let { v -> pressText(v, text) } }
+        on { a -> pressText(a.panel, "clear") }
+        assertTrue(press("keep"))
+        assertEquals(1, History(historyFile).all().size)
+        on { a -> pressText(a.panel, "clear") }
+        assertTrue(press("clear"))
+        assertTrue(History(historyFile).all().isEmpty())
+    }
+
+    @Test
+    fun thePhonesOwnColoursAreUsed() {
+        val dark = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val own = Palette.phone(context, dark)
+        org.junit.Assume.assumeTrue(own != null)
+        assertEquals(own!!.toList(), Native.theme(dark)!!.toList())
+    }
+
+    @Test
+    fun theCoresFontIsReadable() {
+        val stands = setOf(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.DEFAULT_BOLD)
+        assertFalse(Type.regular in stands || Type.bold in stands)
+        val width = { t: android.graphics.Typeface -> Paint().apply { typeface = t; textSize = 100f }.measureText("Soothing Sapphire") }
+        assertTrue(width(Type.bold) > width(Type.regular))
     }
 
     @Test

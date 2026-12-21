@@ -1,8 +1,10 @@
 package io.github.x68656c6c.huepick
 
 import android.annotation.SuppressLint
-import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -36,6 +38,7 @@ class HistoryPanel(
     private val panel = LinearLayout(context)
     internal val list = ListView(context)
     private val empty: TextView
+    private var clear: View? = null
     private val listPage = LinearLayout(context)
     private val detailPage = ScrollView(context)
     private var picks: List<Pick> = emptyList()
@@ -116,6 +119,7 @@ class HistoryPanel(
         rows.notifyDataSetChanged()
         empty.show(picks.isEmpty())
         list.show(picks.isNotEmpty())
+        clear?.show(picks.isNotEmpty())
     }
 
     private fun build() {
@@ -128,10 +132,13 @@ class HistoryPanel(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(pad, context.dpi(8f), context.dpi(8f), context.dpi(8f))
         }
+        // as tall without its button as with it
+        head.minimumHeight = context.dpi(64f)
         head.addView(context.label("history", 20f, palette.onSurface, bold = true), LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         val clear = context.pill("clear", palette).apply { contentDescription = "Clear history" }
         clear.setOnClickListener { confirmClear() }
         head.addView(clear)
+        this.clear = clear
         listPage.addView(head)
         empty.setTextColor(palette.onSurfaceVariant)
         empty.setPadding(pad, pad, pad, pad)
@@ -152,15 +159,42 @@ class HistoryPanel(
 
     private fun confirmClear() {
         if (picks.isEmpty()) return
-        AlertDialog.Builder(context)
-            .setMessage("remove all ${picks.size} colours from the history?")
-            .setPositiveButton("clear") { _, _ ->
-                history.clear()
-                reload()
-            }
-            .setNegativeButton("keep", null)
-            .show()
+        val dialog = Dialog(context)
+        val pad = context.dpi(24f)
+        val page = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = context.box(palette.surface, 16f, palette.outline)
+            setPadding(pad, pad, pad, context.dpi(16f))
+        }
+        val what = if (picks.size == 1) "remove the one colour in the history?" else "remove all ${picks.size} colours from the history?"
+        page.addView(context.label(what, 16f, palette.onSurface))
+        val buttons = LinearLayout(context).apply {
+            gravity = Gravity.END
+            setPadding(0, context.dpi(20f), 0, 0)
+        }
+        val keep = context.pill("keep", palette)
+        keep.setOnClickListener { dialog.dismiss() }
+        buttons.addView(keep)
+        val sure = context.pill("clear", palette, Look.MAIN)
+        sure.setOnClickListener {
+            history.clear()
+            reload()
+            dialog.dismiss()
+        }
+        buttons.addView(sure, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = context.dpi(8f) })
+        page.addView(buttons)
+        dialog.setContentView(page)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(min(context.dpi(360f), (resources.displayMetrics.widthPixels * 0.88f).toInt()), ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        dialog.show()
+        confirm = dialog
     }
+
+    /** The question before the history is cleared, once it was asked. */
+    internal var confirm: Dialog? = null
+        private set
 
     private fun row(p: Pick): View {
         val d = describe(p.rgb)
@@ -169,7 +203,7 @@ class HistoryPanel(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(context.dpi(16f), context.dpi(8f), context.dpi(16f), context.dpi(8f))
             minimumHeight = context.dpi(64f)
-            contentDescription = "${d?.name ?: hex}, $hex${if (p.area) ", average of an area" else ""}"
+            contentDescription = "${d?.name ?: hex}, $hex${if (p.area) ", area average" else ""}"
         }
         val sw = View(context).apply { background = context.swatch(p.rgb, palette) }
         line.addView(sw, LinearLayout.LayoutParams(context.dpi(44f), context.dpi(44f)))
@@ -198,7 +232,7 @@ class HistoryPanel(
         val sw = View(context).apply { background = context.swatch(p.rgb, palette, 12f) }
         page.addView(sw, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, context.dpi(96f)).apply { topMargin = context.dpi(12f) })
         page.addView(context.label(d.name, 22f, palette.onSurface, bold = true).apply { setPadding(0, context.dpi(12f), 0, 0) })
-        val what = d.description + if (p.area) " · average of an area" else ""
+        val what = d.description + if (p.area) " · area average" else ""
         page.addView(context.label(what, 14f, palette.onSurfaceVariant))
 
         for ((name, value) in d.formats) {

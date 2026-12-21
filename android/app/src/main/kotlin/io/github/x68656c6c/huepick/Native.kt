@@ -1,6 +1,7 @@
 package io.github.x68656c6c.huepick
 
 import android.graphics.Bitmap
+import java.nio.ByteBuffer
 
 /** huepick's core, through android/bridge. Each call is described at its Rust side in `jni.rs`. */
 object Native {
@@ -17,8 +18,10 @@ object Native {
      * be `ARGB_8888`. Returns: colour, the sampled x, y, width and height,
      * the card's width and height in `out`, the number of area rows, then a
      * colour and its share in thousandths for each. Empty when it could not.
+     * The card is drawn for `view`, as `filtered` counts them; the colour is
+     * the picture's own whichever it is.
      */
-    external fun card(picture: Bitmap, out: Bitmap, cx: Float, cy: Float, ax: Float, ay: Float, area: Boolean, u: Float, copy: Int, dark: Boolean): IntArray?
+    external fun card(picture: Bitmap, out: Bitmap, cx: Float, cy: Float, ax: Float, ay: Float, area: Boolean, u: Float, view: Int, dark: Boolean): IntArray?
 
     /**
      * Writes `picture` into `out`, which must be its size and `ARGB_8888`, as
@@ -32,4 +35,10 @@ object Native {
 
     /** background, surface, on_surface, on_surface_variant, primary, on_primary, outline. */
     external fun theme(dark: Boolean): IntArray?
+
+    /** Puts seven colours in `theme`'s order in place of the built-in ones. */
+    external fun setTheme(dark: Boolean, colours: IntArray)
+
+    /** The file of the font the card is set in. Read only. */
+    external fun font(): ByteBuffer?
 }

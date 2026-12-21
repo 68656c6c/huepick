@@ -42,16 +42,16 @@ pub type KeyGroup<'a> = &'a [KeyRow<'a>];
 /// The overlay's keys.
 pub const PICKER_KEYS: &[KeyGroup<'static>] = &[
     &[
-        ("Pick the colour or the area", &["Click", "Enter"]),
-        ("Sample an area", &["Drag"]),
-        ("Grow or shrink the sample", &["Scroll"]),
+        ("pick the colour or the area", &["click", "enter"]),
+        ("sample an area", &["drag"]),
+        ("grow or shrink the sample", &["scroll"]),
     ],
     &[
-        ("See it as colour blind eyes do", &["Tab"]),
-        ("Change what gets copied", &["Alt"]),
-        ("Show or hide this card", &["?"]),
+        ("see it as colour blind eyes do", &["alt"]),
+        ("change what gets copied", &["tab"]),
+        ("show or hide this card", &["?"]),
     ],
-    &[("Close this card or cancel", &["Esc"]), ("Drop a drag or cancel", &["Right click"])],
+    &[("close this card or cancel", &["esc"]), ("drop a drag or cancel", &["right click"])],
 ];
 
 pub(super) const KEYS_W: f32 = 420.0;

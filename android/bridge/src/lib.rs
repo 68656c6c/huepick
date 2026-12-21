@@ -3,7 +3,7 @@
 //! layer the app calls through.
 
 use huepick_core::{
-    PixmapMut, PixmapRef,
+    Pixmap, PixmapMut, PixmapRef,
     colour::{self, CopyFormat, NameList, Vision},
     render::{self, Options, Selection},
     theme::{Fonts, Theme},
@@ -56,15 +56,33 @@ impl Picker {
         out
     }
 
+    /// Puts the phone's own colours in place of the built-in ones, in the
+    /// order `theme_colours` gives them.
+    pub fn set_theme(&mut self, dark: bool, colours: [i32; 7]) {
+        let [background, surface, on_surface, on_surface_variant, primary, on_primary, outline] = colours.map(unpacked);
+        let t = if dark { &mut self.dark } else { &mut self.light };
+        *t = Theme { background, surface, on_surface, on_surface_variant, primary, on_primary, outline, font_family: None };
+    }
+
     /// Samples `picture` at `sel` and draws the card for it at the top left
-    /// of `out`, which must hold `card_extent(u)`. Returns the colour as
+    /// of `out`, which must hold `card_extent(u)`. As on the desktop, the
+    /// loupe and the marked row follow `view`, an index into `VIEWS`, and the
+    /// colour is the picture's own. Returns the colour as
     /// 0xRRGGBB, the sampled rectangle (x, y, width, height), the card's
     /// width and height in `out`, the number of area rows, and for each of
     /// those its colour and its share in thousandths.
-    pub fn card(&self, picture: PixmapRef, out: &mut PixmapMut, sel: &Selection, u: f32, copy: CopyFormat, dark: bool) -> Vec<i32> {
+    pub fn card(&self, picture: PixmapRef, out: &mut PixmapMut, sel: &Selection, u: f32, view: usize, dark: bool) -> Vec<i32> {
         let s = render::sample_in(picture, sel);
-        let opt = Options { list: LIST, severity: SEVERITY, vision: Vision::Normal, radius_scale: 1.0, copy, keys: false, keys_hover: false };
-        let (cw, ch) = render::card_alone(out, picture, &s, sel, u, self.theme(dark), &self.fonts, &opt);
+        let vision = VIEWS.get(view).copied().unwrap_or(Vision::Normal);
+        let opt = Options { list: LIST, severity: SEVERITY, vision, radius_scale: 1.0, copy: CopyFormat::Hex, mark_copy: false, keys: false, keys_hover: false };
+        // what the loupe shows, as the view has it: only these pixels are needed
+        let near = (vision != Vision::Normal).then(|| around(picture, sel.cursor, vision)).flatten();
+        let mid = render::LOUPE as f32 / 2.0;
+        let (loupe, at) = match &near {
+            Some(n) => (n.as_ref(), Selection { cursor: (mid, mid), ..*sel }),
+            None => (picture, *sel),
+        };
+        let (cw, ch) = render::card_alone(out, loupe, &s, &at, u, self.theme(dark), &self.fonts, &opt);
         let mut r = vec![packed(s.colour), s.rect.0 as i32, s.rect.1 as i32, s.rect.2 as i32, s.rect.3 as i32, cw as i32, ch as i32, s.dominant.len() as i32];
         for (c, share) in &s.dominant {
             r.push(packed(*c));
@@ -81,7 +99,21 @@ impl Picker {
     }
 }
 
-/// The largest card there is at `u`: one with all three area rows.
+/// The pixels of `picture` around `(x, y)` that the loupe enlarges, as
+/// `vision` sees them.
+fn around(picture: PixmapRef, (x, y): (f32, f32), vision: Vision) -> Option<Pixmap> {
+    let n = render::LOUPE as i32;
+    let mut near = Pixmap::new(render::LOUPE, render::LOUPE)?;
+    for (i, d) in near.data_mut().chunks_exact_mut(4).enumerate() {
+        let (i, j) = (i as i32 % n, i as i32 / n);
+        let px = (x as i32 + i - n / 2).clamp(0, picture.width() as i32 - 1);
+        let py = (y as i32 + j - n / 2).clamp(0, picture.height() as i32 - 1);
+        let [r, g, b] = colour::simulate(render::pixel_in(picture, px as u32, py as u32), vision, SEVERITY);
+        d.copy_from_slice(&[r, g, b, 255]);
+    }
+    Some(near)
+}
+
 /// The kinds of colour vision a picture can be looked at through, in the
 /// order the app cycles them: as it is, then the four of the card's rows.
 pub const VIEWS: [Vision; 5] = [Vision::Normal, Vision::Protan, Vision::Deutan, Vision::Tritan, Vision::Achroma];
@@ -112,6 +144,7 @@ pub fn filtered(picture: PixmapRef, out: &mut PixmapMut, view: usize) -> bool {
     true
 }
 
+/// The largest card there is at `u`: one with all three area rows.
 pub fn card_extent(u: f32) -> (u32, u32) {
     render::card_extent(3, u)
 }
@@ -132,7 +165,7 @@ pub fn unpacked(rgb: i32) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use huepick_core::{Pixmap, test_shot};
+    use huepick_core::test_shot;
 
     /// The values are written out here as the desktop prints them, so that
     /// this does not hold a function up against itself.
@@ -143,10 +176,10 @@ mod tests {
         assert_eq!(d[0], "Soothing Sapphire");
         assert_eq!(d[1], "blue");
         assert_eq!(&d[2..10], ["hex", "#3A7BD5", "rgb", "rgb(58, 123, 213)", "hsl", "hsl(215, 65%, 53%)", "oklch", "oklch(0.586 0.153 257.2)"]);
-        assert_eq!(&d[10..13], ["Protan", "#4F83D9", "Blue Jay"]);
-        assert_eq!(d[13], "Deutan");
-        assert_eq!(d[16], "Tritan");
-        assert_eq!(d[19], "Greyscale");
+        assert_eq!(&d[10..13], ["protan", "#4F83D9", "Blue Jay"]);
+        assert_eq!(d[13], "deutan");
+        assert_eq!(d[16], "tritan");
+        assert_eq!(d[19], "greyscale");
         // no colour at all is a grey
         let grey = unpacked(i32::from_str_radix(&d[20][1..], 16).unwrap());
         assert!(grey[0] == grey[1] && grey[1] == grey[2], "{grey:?}");
@@ -160,7 +193,7 @@ mod tests {
         let mut out = Pixmap::new(w, h).unwrap();
 
         let one = Selection { cursor: (40.0, 50.0), anchor: None, hover_size: 1 };
-        let r = p.card(shot.as_ref(), &mut out.as_mut(), &one, 1.0, CopyFormat::Hex, true);
+        let r = p.card(shot.as_ref(), &mut out.as_mut(), &one, 1.0, 0, true);
         assert_eq!(unpacked(r[0]), render::pixel(&shot, 40, 50));
         assert_eq!(&r[1..5], [40, 50, 1, 1]);
         assert_eq!(r[7], 0);
@@ -169,12 +202,61 @@ mod tests {
         assert_eq!(out.data()[((r[6] as u32 / 2 * w + r[5] as u32 / 2) * 4 + 3) as usize], 255);
 
         let area = Selection { cursor: (120.0, 90.0), anchor: Some((20.0, 30.0)), hover_size: 1 };
-        let r = p.card(shot.as_ref(), &mut out.as_mut(), &area, 1.0, CopyFormat::Rgb, false);
+        let r = p.card(shot.as_ref(), &mut out.as_mut(), &area, 1.0, 0, false);
         assert_eq!(&r[1..5], [20, 30, 101, 61]);
         assert_eq!(unpacked(r[0]), render::sample(&shot, &area).colour);
         assert!((1..=3).contains(&r[7]));
         assert_eq!(r.len(), 8 + 2 * r[7] as usize);
         assert_eq!((r[5] as u32, r[6] as u32), render::card_extent(r[7] as usize, 1.0));
+    }
+
+    #[test]
+    fn the_card_follows_the_view_but_the_colour_does_not() {
+        // blue on the left, red on the right, aimed at the last blue pixel
+        let mut two = Pixmap::new(40, 40).unwrap();
+        for (i, p) in two.data_mut().chunks_exact_mut(4).enumerate() {
+            p.copy_from_slice(if i % 40 < 20 { &[0x3a, 0x7b, 0xd5, 255] } else { &[0xe9, 0x4f, 0x37, 255] });
+        }
+        let p = Picker::new();
+        let (w, h) = card_extent(1.0);
+        let at = Selection { cursor: (19.5, 20.5), anchor: None, hover_size: 1 };
+        let draw = |view| {
+            let mut out = Pixmap::new(w, h).unwrap();
+            let r = p.card(two.as_ref(), &mut out.as_mut(), &at, 1.0, view, true);
+            (out, r)
+        };
+        let ((normal, a), (protan, b)) = (draw(0), draw(1));
+        assert_eq!(a, b);
+        assert_eq!(unpacked(b[0]), [0x3a, 0x7b, 0xd5]);
+        // the loupe: 96 across, its left side blue and its right side red
+        let m = render::card_margin(1.0) as u32;
+        let (lx, ly) = (m + 16 + 12, m + 16 + 52 + 10 + 12);
+        for (x, c) in [(lx + 12, [0x3a, 0x7b, 0xd5]), (lx + 84, [0xe9, 0x4f, 0x37])] {
+            assert_eq!(render::pixel(&normal, x, ly + 20), c);
+            assert_eq!(render::pixel(&protan, x, ly + 20), colour::simulate(c, Vision::Protan, 1.0));
+        }
+        // the row of that kind of vision is marked, and only it
+        let row = |pm: &Pixmap, i: u32| render::pixel(pm, m + 16 + 9, ly - 12 + 120 + 10 + 34 + 30 * i + 10);
+        assert_ne!(row(&protan, 0), row(&normal, 0));
+        assert_eq!(row(&protan, 1), row(&normal, 1));
+    }
+
+    #[test]
+    fn no_format_is_marked_on_a_card_that_is_touched() {
+        let shot = test_shot(300, 200);
+        let p = Picker::new();
+        let (w, h) = card_extent(1.0);
+        let mut out = Pixmap::new(w, h).unwrap();
+        let at = Selection { cursor: (40.0, 50.0), anchor: None, hover_size: 1 };
+        p.card(shot.as_ref(), &mut out.as_mut(), &at, 1.0, 0, true);
+        // where the word was: nothing but the panel, in every row
+        let m = render::card_margin(1.0) as u32;
+        let surface = unpacked(p.theme_colours(true)[1]);
+        for y in m + 92..m + 184 {
+            for x in m + 340..m + 382 {
+                assert_eq!(render::pixel(&out, x, y), surface, "at {x},{y}");
+            }
+        }
     }
 
     #[test]
@@ -212,6 +294,11 @@ mod tests {
     fn both_themes_give_their_colours() {
         let p = Picker::new();
         assert_eq!(p.theme_colours(true)[4], 0xd0bcff);
+        assert_eq!(p.theme_colours(false)[4], 0x65558f);
+        // the phone's own take the place of one theme and leave the other
+        let mut p = p;
+        p.set_theme(true, [1, 2, 3, 4, 0x80c0ff, 6, 7]);
+        assert_eq!(p.theme_colours(true), [1, 2, 3, 4, 0x80c0ff, 6, 7]);
         assert_eq!(p.theme_colours(false)[4], 0x65558f);
     }
 }

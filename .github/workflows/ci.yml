@@ -54,3 +54,25 @@ jobs:
             chip.png
             demo.png
             keys.png
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup update stable --no-self-update
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - run: cargo install cargo-ndk --locked --version 4.1.2
+      # what the app asks of the core, without a device
+      - run: cargo test --release --locked -p huepick-android
+      # the runner's own Java 17, SDK and newest NDK
+      - run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+      # the tests that need a device (android/app/src/androidTest) are run by hand on an emulator
+      - run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+        working-directory: android
+      # signed with the debug key in android/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: huepick-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk

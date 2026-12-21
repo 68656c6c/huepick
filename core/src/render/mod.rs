@@ -4,7 +4,7 @@ use std::{
 };
 
 use ab_glyph::{Font, FontArc, GlyphId, PxScale, ScaleFont, point};
-use tiny_skia::{Color, Paint, PathBuilder, Pixmap, PixmapMut, Stroke, Transform};
+use tiny_skia::{Color, Paint, PathBuilder, Pixmap, PixmapMut, PixmapRef, Stroke, Transform};
 
 use crate::{
     colour::{self, CopyFormat, FrameFilter, NameList, Vision},
@@ -13,6 +13,7 @@ use crate::{
 
 mod card;
 mod keys;
+mod overlay;
 mod paint;
 mod screen;
 mod sprite;
@@ -20,6 +21,7 @@ mod text;
 
 use self::card::*;
 pub use self::keys::*;
+pub use self::overlay::*;
 pub use self::paint::*;
 pub use self::screen::*;
 pub use self::sprite::*;
@@ -71,19 +73,29 @@ pub struct Sample {
 }
 
 pub fn pixel(p: &Pixmap, x: u32, y: u32) -> [u8; 3] {
+    pixel_in(p.as_ref(), x, y)
+}
+
+/// `pixel` of pixels held elsewhere, such as a picture another toolkit decoded.
+pub fn pixel_in(p: PixmapRef, x: u32, y: u32) -> [u8; 3] {
     let i = ((y * p.width() + x) * 4) as usize;
     let d = p.data();
     [d[i], d[i + 1], d[i + 2]]
 }
 
 pub fn sample(shot: &Pixmap, sel: &Selection) -> Sample {
+    sample_in(shot.as_ref(), sel)
+}
+
+/// `sample` of pixels held elsewhere.
+pub fn sample_in(shot: PixmapRef, sel: &Selection) -> Sample {
     let rect = sel.rect(shot.width(), shot.height());
     let (x0, y0, w, h) = rect;
     let mut sum = [0u64; 3];
     let mut bins = vec![(0u32, [0u64; 3]); 4096];
     for y in y0..y0 + h {
         for x in x0..x0 + w {
-            let c = pixel(shot, x, y);
+            let c = pixel_in(shot, x, y);
             for k in 0..3 {
                 sum[k] += c[k] as u64;
             }
@@ -258,7 +270,7 @@ fn draw(out: &mut PixmapMut, fr: &Frame, plan: Option<Plan>, theme: &Theme, font
     drawn.push(rect(bx - t2, by - t2, bw + 2.0 * t2, bh + 2.0 * t2));
     drawn.push(rect(bx, fy, fw, 20.0 * u));
 
-    drawn.push(card(out, fr, &s, &sel, at, theme, fonts, opt));
+    drawn.push(card(out, fr.base.as_ref(), u, &s, &sel, at, theme, fonts, opt));
 
     // the crosshair runs over the card, broken only around the sample
     let (cx, cy) = sel.cursor;
@@ -372,6 +384,62 @@ mod tests {
                 assert_eq!(differ.map(|p| (p as u32 % w, p as u32 / w)), None, "frame {i} at {u}×, {sel:?}");
             }
         }
+    }
+
+    /// A phone draws the picture itself and lays the card over it, so the
+    /// card on its own must be the card a whole frame has.
+    #[test]
+    fn the_card_alone_is_the_card_of_a_whole_frame() {
+        let (w, h) = (1000, 800);
+        let shot = test_shot(w, h);
+        let theme = Theme::default();
+        let fonts = Fonts::load(None, |_, _| None);
+        let dimmed = dim_frame(&shot, &theme);
+        for (u, anchor) in [(1.0, None), (1.5, None), (1.0, Some((60.0, 70.0)))] {
+            let sel = Selection { cursor: (100.0, 100.0), anchor, hover_size: 1 };
+            let fr = Frame { base: &shot, dimmed: &dimmed, truth: &shot, sel: Some(sel), u };
+            let mut whole = Pixmap::new(w, h).unwrap();
+            render(&mut whole, &fr, &theme, &fonts, &options());
+            let at = plan(w, h, &fr).unwrap().card;
+
+            let s = sample_in(shot.as_ref(), &sel);
+            let (ew, eh) = card_extent(s.dominant.len(), u);
+            let mut alone = Pixmap::new(ew, eh).unwrap();
+            alone.fill(Color::WHITE);
+            let used = card_alone(&mut alone.as_mut(), shot.as_ref(), &s, &sel, u, &theme, &fonts, &options());
+            assert_eq!(used, (ew, eh));
+            let m = card_margin(u);
+            let (mut solid, mut clear) = (0, 0);
+            for y in 0..eh {
+                for x in 0..ew {
+                    let px = &alone.data()[((y * ew + x) * 4) as usize..][..4];
+                    match px[3] {
+                        255 => {
+                            solid += 1;
+                            let (fx, fy) = (at.0 as u32 + x - m as u32, at.1 as u32 + y - m as u32);
+                            assert_eq!([px[0], px[1], px[2]], pixel(&whole, fx, fy), "at {x},{y} of the card at {u}×");
+                        }
+                        0 => clear += 1,
+                        _ => {}
+                    }
+                }
+            }
+            // the panel is solid, and what was there before is gone from around it
+            let (cw, ch) = card_size(s.dominant.len(), u);
+            assert!(solid as f32 > cw * ch * 0.98, "{solid} solid of {}", cw * ch);
+            assert!(clear > 0);
+        }
+    }
+
+    #[test]
+    fn a_sample_read_in_place_is_the_sample() {
+        let shot = test_shot(200, 150);
+        for anchor in [None, Some((20.0, 30.0))] {
+            let sel = Selection { cursor: (90.0, 70.0), anchor, hover_size: 1 };
+            let (a, b) = (sample(&shot, &sel), sample_in(shot.as_ref(), &sel));
+            assert_eq!((a.colour, a.rect, a.dominant), (b.colour, b.rect, b.dominant));
+        }
+        assert_eq!(pixel_in(shot.as_ref(), 37, 20), pixel(&shot, 37, 20));
     }
 
     fn painted(pm: &Pixmap) -> f32 {

@@ -2,9 +2,18 @@
   description = "huepick: a screen colour picker with colour names and colour-blind simulation";
 
   inputs.nixpkgs.url = "https://channels.nixos.org/nixos-26.11/nixexprs.tar.zst";
+  # a Rust that can build for Android, which nixpkgs' own cannot
+  inputs.fenix = {
+    url = "github:nix-community/fenix";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
 
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+      fenix,
+    }:
     let
       systems = [
         "x86_64-linux"
@@ -73,6 +82,53 @@
                 --theme ${./examples/theme.conf} --font "Atkinson Hyperlegible Next"
             '';
       });
+
+      # For the Android app in android/: `nix develop .#android`, then
+      # `cd android && gradle assembleDebug`. The SDK is unfree, and its
+      # licence is accepted here on behalf of whoever enters the shell.
+      devShells.x86_64-linux.android =
+        let
+          system = "x86_64-linux";
+          pkgs = import nixpkgs {
+            inherit system;
+            config = {
+              allowUnfree = true;
+              android_sdk.accept_license = true;
+            };
+          };
+          buildTools = "36.0.0";
+          android = pkgs.androidenv.composeAndroidPackages {
+            platformVersions = [ "36" ];
+            buildToolsVersions = [ buildTools ];
+            includeNDK = true;
+            includeEmulator = true;
+            includeSystemImages = true;
+            systemImageTypes = [ "default" ];
+            abiVersions = [ "x86_64" ];
+          };
+          sdk = "${android.androidsdk}/libexec/android-sdk";
+          rust = fenix.packages.${system};
+        in
+        pkgs.mkShell {
+          packages = [
+            (rust.combine [
+              rust.stable.cargo
+              rust.stable.rustc
+              rust.targets.aarch64-linux-android.stable.rust-std
+              rust.targets.x86_64-linux-android.stable.rust-std
+            ])
+            pkgs.cargo-ndk
+            pkgs.gradle
+            pkgs.jdk17
+            android.androidsdk
+          ];
+          ANDROID_HOME = sdk;
+          ANDROID_SDK_ROOT = sdk;
+          ANDROID_NDK_HOME = "${sdk}/ndk-bundle";
+          JAVA_HOME = pkgs.jdk17.home;
+          # the aapt2 that Gradle would fetch is built for another Linux
+          GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${sdk}/build-tools/${buildTools}/aapt2";
+        };
 
       formatter = forAll (pkgs: pkgs.nixfmt);
     };

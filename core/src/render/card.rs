@@ -35,9 +35,9 @@ pub(super) fn capitalise(s: &str) -> String {
 
 /// The card beside the sample. Its panel, frames and labels are drawn once
 /// and stamped; a frame draws only what the colour under the pointer changes.
+/// `base` is what the loupe enlarges.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn card(out: &mut PixmapMut, fr: &Frame, s: &Sample, sel: &Selection, (x, y): (f32, f32), theme: &Theme, fonts: &Fonts, opt: &Options) -> Region {
-    let u = fr.u;
+pub(super) fn card(out: &mut PixmapMut, base: PixmapRef, u: f32, s: &Sample, sel: &Selection, (x, y): (f32, f32), theme: &Theme, fonts: &Fonts, opt: &Options) -> Region {
     let (cw, ch) = card_size(s.dominant.len(), u);
 
     let key = CardKey {
@@ -48,8 +48,7 @@ pub(super) fn card(out: &mut PixmapMut, fr: &Frame, s: &Sample, sel: &Selection,
         vision: opt.vision,
         dominant: s.dominant.len(),
     };
-    // room for the shadow, which reaches 12 out and 4 down
-    let m = (18.0 * u).ceil();
+    let m = card_margin(u);
     let sprite = {
         let mut kept = fonts.cache.card.lock().unwrap_or_else(|e| e.into_inner());
         match &*kept {
@@ -64,7 +63,7 @@ pub(super) fn card(out: &mut PixmapMut, fr: &Frame, s: &Sample, sel: &Selection,
         }
     };
     sprite.stamp(out, (x - m) as i32, (y - m) as i32);
-    card_layer(out, x, y, s.dominant.len(), Some((fr, s, sel)), theme, fonts, opt, u);
+    card_layer(out, x, y, s.dominant.len(), Some((base, s, sel)), theme, fonts, opt, u);
 
     rect(x - 12.0 * u, y - 8.0 * u, cw + 24.0 * u, ch + 24.0 * u)
 }
@@ -87,7 +86,7 @@ pub(super) fn card_size(dominant: usize, u: f32) -> (f32, f32) {
 /// One of the card's two layers with its top left at (x, y): without `live`
 /// what never changes, with it what the sample decides.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn card_layer(out: &mut PixmapMut, x: f32, y: f32, dominant: usize, live: Option<(&Frame, &Sample, &Selection)>, theme: &Theme, fonts: &Fonts, opt: &Options, u: f32) {
+pub(super) fn card_layer(out: &mut PixmapMut, x: f32, y: f32, dominant: usize, live: Option<(PixmapRef, &Sample, &Selection)>, theme: &Theme, fonts: &Fonts, opt: &Options, u: f32) {
     let rad = opt.radius_scale;
     let body = |px: f32| Text { font: &fonts.body, px: px * u, tracking: 0.0 };
     let bold = |px: f32| Text { font: &fonts.bold, px: px * u, tracking: 0.0 };
@@ -155,8 +154,8 @@ pub(super) fn card_layer(out: &mut PixmapMut, x: f32, y: f32, dominant: usize, l
         stroke_round(out, ix, cy, inner, values_h, r_card, u.max(1.0), theme.outline, 1.0);
     }
     let (lx, ly, ls) = (ix + 12.0 * u, cy + 12.0 * u, 96.0 * u);
-    if let Some((fr, _, sel)) = live {
-        loupe(out, fr.base, sel.cursor, (lx, ly, ls), r_small, theme, u);
+    if let Some((base, _, sel)) = live {
+        loupe(out, base, sel.cursor, (lx, ly, ls), r_small, theme, u);
     }
     let vx = lx + ls + 16.0 * u;
     let rows = live.map(|(_, s, _)| {
@@ -243,7 +242,7 @@ pub(super) fn card_layer(out: &mut PixmapMut, x: f32, y: f32, dominant: usize, l
 
 /// The pixels around the pointer, eleven across, enlarged into a square of
 /// `ls` at (lx, ly) with the middle one outlined.
-pub(super) fn loupe(out: &mut PixmapMut, base: &Pixmap, cursor: (f32, f32), (lx, ly, ls): (f32, f32, f32), r: f32, theme: &Theme, u: f32) {
+pub(super) fn loupe(out: &mut PixmapMut, base: PixmapRef, cursor: (f32, f32), (lx, ly, ls): (f32, f32, f32), r: f32, theme: &Theme, u: f32) {
     const N: i32 = 11;
     let (lx, ly, size) = (lx.round(), ly.round(), ls.round());
     let cell = size / N as f32;
@@ -254,7 +253,7 @@ pub(super) fn loupe(out: &mut PixmapMut, base: &Pixmap, cursor: (f32, f32), (lx,
         for i in 0..N {
             let sx = (px + i - N / 2).clamp(0, base.width() as i32 - 1) as u32;
             let (x0, x1) = (lx + (i as f32 * cell).round(), lx + ((i + 1) as f32 * cell).round());
-            fill(out, x0, y0, x1 - x0, y1 - y0, pixel(base, sx, sy), 1.0);
+            fill(out, x0, y0, x1 - x0, y1 - y0, pixel_in(base, sx, sy), 1.0);
         }
     }
     let mid = (N / 2) as f32 * cell;

@@ -1,7 +1,7 @@
 # huepick
 
-A colour picker for Wayland and Windows that names the colour and shows how it
-looks to each type of colour blindness.
+A colour picker for Wayland, Windows and Android that names the colour and
+shows how it looks to each type of colour blindness.
 
 ![huepick sampling an area](docs/example.png)
 
@@ -53,6 +53,48 @@ built it:
 gh attestation verify huepick-<version>-x86_64-windows.exe --repo 68656c6c/huepick
 ```
 
+## Android
+
+A phone may not look at another app's screen, so the app picks from a picture:
+one you choose, one you take, or one you share to huepick from another app.
+Touch the picture for a pixel; slide to aim and lift to pick. With "Area" on, a
+drag marks an area and picks its average. An S Pen works as the mouse does on
+the desktop: hover to aim, tap for a pixel, drag for an area. Two fingers zoom
+and move the picture. A pick copies the colour in the format the chip at the top
+shows, and is kept under "History", where each colour has every format to copy
+and how the four kinds of colour vision see it.
+
+The names, the codes and the card come from the same code as on the desktop.
+The app asks for no permission: Android's own picker and camera app do that
+work. A picture longer than 4096 pixels is brought down to that, and a pick is a
+pixel of the smaller picture; wide-colour and HDR photos are read as sRGB.
+
+Each release has an `.apk`. To build one yourself, `nix develop .#android`,
+then in `android/`:
+
+```
+./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest    # tests that need no device
+./gradlew connectedDebugAndroidTest   # tests on a running emulator or a phone
+```
+
+For now every APK, a release's too, is signed with the debug key in
+`android/debug.keystore`. That key is public, so the signature only lets one
+build install over another; to know that this repo's CI built a download, use
+`gh attestation verify` as for Windows. Android only installs an update over an
+app signed with the same key, so moving to a key of the owner's will mean
+uninstalling once. To make that key:
+
+```
+keytool -genkeypair -keystore huepick.jks -alias huepick -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 huepick.jks
+```
+
+The second line's output goes in the repository secret `ANDROID_KEYSTORE`, and
+the passwords and alias in `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`
+and `ANDROID_KEY_ALIAS`; releases are signed with it from then on. Keep the
+file: without it no update can be made.
+
 ## Noctalia
 
 `plugin/` is a noctalia plugin (a fork of oldirtty/color_picker) that uses
@@ -64,4 +106,5 @@ shell's colours.
 ## Note
 
 huepick was largely written with AI assistance (vibe coded). It has been tested
-by hand on Linux (niri and Umbriel) and on Windows.
+by hand on Linux (niri and Umbriel) and on Windows. The Android app has been
+run on an emulator only.

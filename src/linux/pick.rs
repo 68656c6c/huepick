@@ -59,6 +59,7 @@ struct Back {
 }
 
 struct Surf {
+    output: wl_output::WlOutput,
     layer: LayerSurface,
     viewport: WpViewport,
     pool: SlotPool,
@@ -87,8 +88,12 @@ impl Surf {
 
 struct App {
     registry: RegistryState,
+    compositor: CompositorState,
+    layer_shell: LayerShell,
     seats: SeatState,
     outputs: OutputState,
+    /// Outputs that came up while picking, yet to be covered.
+    fresh: Vec<wl_output::WlOutput>,
     shm: Shm,
     viewporter: SimpleGlobal<WpViewporter, 1>,
     surfs: Vec<Surf>,
@@ -129,8 +134,11 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
     let fonts = Fonts::load(theme.font_family.as_deref(), find_font);
     let mut app = App {
         registry: RegistryState::new(&globals),
+        compositor,
+        layer_shell,
         seats: SeatState::new(&globals, &qh),
         outputs: OutputState::new(&globals, &qh),
+        fresh: Vec::new(),
         shm,
         viewporter,
         surfs: Vec::new(),
@@ -153,62 +161,86 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
     app.direct = app.shm.formats().contains(&wl_shm::Format::Xbgr8888);
 
     // capture every output before anything of ours is on screen
-    let outputs: Vec<_> = app
-        .outputs
-        .outputs()
-        .map(|o| {
-            let transform = app.outputs.info(&o).map_or(wl_output::Transform::Normal, |i| i.transform);
-            (o, transform)
-        })
-        .collect();
+    let outputs: Vec<_> = app.outputs.outputs().collect();
     if outputs.is_empty() {
         return Err("no outputs".into());
     }
-    let shots = super::shot::capture(&conn, &app.shm, &outputs)?;
-
-    for ((o, _), shot) in outputs.into_iter().zip(shots) {
-        let surface = compositor.create_surface(&qh);
-        let viewport = app
-            .viewporter
-            .get()
-            .map_err(|_| "no wp_viewporter")?
-            .get_viewport(&surface, &qh, ());
-        let layer = layer_shell.create_layer_surface(&qh, surface, Layer::Overlay, Some("huepick"), Some(&o));
-        layer.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
-        layer.set_exclusive_zone(-1);
-        layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
-        layer.commit();
-        let (w, h) = (shot.width(), shot.height());
-        // room for the two buffers that take turns
-        let pool = SlotPool::new((w * h * 4) as usize * 2, &app.shm).map_err(|e| e.to_string())?;
-        let view = render::filter_frame(&shot, app.opt.vision, app.opt.severity);
-        let dimmed = render::dim_frame(&view, &app.theme);
-        app.surfs.push(Surf {
-            layer,
-            viewport,
-            pool,
-            view,
-            dimmed,
-            view_mode: app.opt.vision,
-            backs: Vec::new(),
-            shown: None,
-            out: None,
-            shot,
-            logical: (0, 0),
-            configured: false,
-            frame_pending: false,
-            dirty: true,
-            sel: None,
-        });
-    }
+    app.fresh.clear();
+    app.cover(&conn, &qh, outputs)?;
 
     while !app.exit {
         queue.blocking_dispatch(&mut app).map_err(|e| e.to_string())?;
+        if !app.fresh.is_empty() {
+            // a screen plugged in meanwhile; the pick goes on without it
+            // where it cannot be seen
+            let fresh = std::mem::take(&mut app.fresh);
+            if let Err(e) = app.cover(&conn, &qh, fresh) {
+                eprintln!("huepick: {e}");
+            }
+        }
     }
     Ok(app.picked.map(|c| (c, app.opt.copy)))
 }
 
 impl App {
+    /// Takes a picture of each of `outputs` and lays a surface over it.
+    fn cover(&mut self, conn: &Connection, qh: &QueueHandle<Self>, outputs: Vec<wl_output::WlOutput>) -> Result<(), String> {
+        let outputs: Vec<_> = outputs
+            .into_iter()
+            .map(|o| {
+                let transform = self.outputs.info(&o).map_or(wl_output::Transform::Normal, |i| i.transform);
+                (o, transform)
+            })
+            .collect();
+        let shots = super::shot::capture(conn, &self.shm, &outputs)?;
+        for ((o, _), shot) in outputs.into_iter().zip(shots) {
+            let surface = self.compositor.create_surface(qh);
+            let viewport = self.viewporter.get().map_err(|_| "no wp_viewporter")?.get_viewport(&surface, qh, ());
+            let layer = self.layer_shell.create_layer_surface(qh, surface, Layer::Overlay, Some("huepick"), Some(&o));
+            layer.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
+            layer.set_exclusive_zone(-1);
+            layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+            layer.commit();
+            let (w, h) = (shot.width(), shot.height());
+            // room for the two buffers that take turns
+            let pool = SlotPool::new((w * h * 4) as usize * 2, &self.shm).map_err(|e| e.to_string())?;
+            let view = render::filter_frame(&shot, self.opt.vision, self.opt.severity);
+            let dimmed = render::dim_frame(&view, &self.theme);
+            self.surfs.push(Surf {
+                output: o,
+                layer,
+                viewport,
+                pool,
+                view,
+                dimmed,
+                view_mode: self.opt.vision,
+                backs: Vec::new(),
+                shown: None,
+                out: None,
+                shot,
+                logical: (0, 0),
+                configured: false,
+                frame_pending: false,
+                dirty: true,
+                sel: None,
+            });
+        }
+        Ok(())
+    }
+
+    /// Gives up the surfaces that `gone` says are no longer shown. With none
+    /// left there is nothing to pick from.
+    fn uncover(&mut self, gone: impl Fn(&Surf) -> bool) {
+        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.surfs).into_iter().partition(gone);
+        self.surfs = kept;
+        for s in gone {
+            s.viewport.destroy();
+        }
+        if self.surfs.is_empty() {
+            self.exit = true;
+        }
+    }
+
     fn surf_index(&self, s: &wl_surface::WlSurface) -> Option<usize> {
         self.surfs.iter().position(|x| x.layer.wl_surface() == s)
     }
@@ -314,14 +346,21 @@ impl OutputHandler for App {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.outputs
     }
-    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        // covered once this event is dealt with: its picture is asked for
+        // on a queue of its own
+        self.fresh.push(output);
+    }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        self.fresh.retain(|o| *o != output);
+        self.uncover(|s| s.output == output);
+    }
 }
 
 impl LayerShellHandler for App {
-    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface) {
-        self.exit = true;
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        self.uncover(|s| &s.layer == layer);
     }
 
     fn configure(&mut self, _: &Connection, qh: &QueueHandle<Self>, layer: &LayerSurface, cfg: LayerSurfaceConfigure, _: u32) {

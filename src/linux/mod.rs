@@ -3,7 +3,7 @@ mod keys;
 mod pick;
 mod shot;
 
-use std::{path::PathBuf, process::Command};
+use std::{ffi::CString, os::unix::ffi::OsStrExt, path::PathBuf, process::Command, sync::OnceLock};
 
 pub use companion::toggle as companion;
 pub use keys::run as keys;
@@ -58,9 +58,31 @@ fn stop(role: &str) -> bool {
 /// Marks this process as the one in `role` until it is dropped.
 struct Claim(&'static str);
 
+/// The pid file to take away when a signal ends this process, which runs
+/// nothing that is dropped.
+static MARK: OnceLock<CString> = OnceLock::new();
+
+/// Only what may be called from a signal handler: unlink and _exit.
+extern "C" fn stopped(signal: libc::c_int) {
+    unsafe {
+        if let Some(mark) = MARK.get() {
+            libc::unlink(mark.as_ptr());
+        }
+        libc::_exit(128 + signal);
+    }
+}
+
 impl Claim {
     fn take(role: &'static str) -> Claim {
-        let _ = std::fs::write(pid_file(role), std::process::id().to_string());
+        let file = pid_file(role);
+        let _ = std::fs::write(&file, std::process::id().to_string());
+        if let Ok(mark) = CString::new(file.as_os_str().as_bytes()) {
+            if MARK.set(mark).is_ok() {
+                for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+                    unsafe { libc::signal(signal, stopped as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+                }
+            }
+        }
         Claim(role)
     }
 }

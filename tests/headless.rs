@@ -150,6 +150,14 @@ impl Desk {
         Pointer::connect(Some(&self.socket), self.extent).unwrap()
     }
 
+    /// Has sway do `command`, as swaymsg would be typed.
+    fn sway(&self, command: &[&str]) {
+        let ipc = std::fs::read_dir(&self.dir).unwrap().flatten().map(|e| e.path());
+        let ipc = ipc.into_iter().find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("sway-ipc."))).expect("sway's own socket");
+        let out = self.command("swaymsg").arg("-s").arg(ipc).args(command).output().unwrap();
+        assert!(out.status.success(), "swaymsg {command:?}: {}", String::from_utf8_lossy(&out.stdout));
+    }
+
     fn huepick(&self, args: &[&str]) -> Child {
         let mut c = self.command(env!("CARGO_BIN_EXE_huepick"));
         c.env("PATH", self.dir.join("bin")).args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -307,4 +315,54 @@ fn each_of_two_screens_is_seen_as_itself() {
         let (got, want) = desk.pick(x, 460);
         assert!(close(got, want), "at {x}: {got:?} for {want:?}");
     }
+}
+
+#[test]
+fn a_picker_told_to_stop_leaves_no_mark_that_it_runs() {
+    let Some(desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    let mut child = desk.huepick(&[]);
+    desk.hover(&mut child, &mut pointer, 700, 400);
+    let mark = desk.dir.join("huepick-pick.pid");
+    assert!(mark.exists());
+    assert_eq!(unsafe { libc::kill(child.id() as i32, libc::SIGTERM) }, 0);
+    let out = finished(child);
+    assert!(!out.status.success());
+    assert!(!mark.exists(), "{mark:?} is still there");
+}
+
+#[test]
+fn a_screen_unplugged_meanwhile_leaves_the_other_to_pick_from() {
+    let second = format!("output HEADLESS-1 position 0 0\noutput HEADLESS-2 resolution 1280x{} scale 1 position {} 0", SIZE.1, SIZE.0);
+    let Some(mut desk) = Desk::with(&second, 2, (SIZE.0 + 1280, SIZE.1), 1) else { return };
+    let mut pointer = desk.pointer();
+    let mut child = desk.huepick(&[]);
+    desk.hover(&mut child, &mut pointer, 700, 400);
+    desk.sway(&["output", "HEADLESS-2", "unplug"]);
+    until("one screen", || desk.shot().filter(|s| s.width() == SIZE.0));
+    desk.extent = SIZE;
+    let mut pointer = desk.pointer();
+    desk.hover(&mut child, &mut pointer, 600, 500);
+    pointer.button(LEFT, true);
+    pointer.button(LEFT, false);
+    let got = picked(&finished(child));
+    let want = pixel(&desk.card, 600, 500);
+    assert!(close(got, want), "{got:?} for {want:?}");
+}
+
+#[test]
+fn a_screen_plugged_in_meanwhile_is_covered_too() {
+    let Some(mut desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    let mut child = desk.huepick(&[]);
+    desk.hover(&mut child, &mut pointer, 700, 400);
+    desk.sway(&["create_output"]);
+    let wide = until("two screens", || desk.shot().filter(|s| s.width() > SIZE.0));
+    desk.extent = (wide.width(), wide.height());
+    let mut pointer = desk.pointer();
+    // the card only comes up where the picker has a surface of its own
+    desk.hover(&mut child, &mut pointer, SIZE.0 + 300, 300);
+    pointer.button(LEFT, true);
+    pointer.button(LEFT, false);
+    picked(&finished(child));
 }

@@ -22,7 +22,9 @@ inputs.huepick = {
 
 Then add `inputs.huepick.packages.${system}.default` to your packages, or try
 it with `nix run github:68656c6c/huepick`. Needs a compositor with
-wlr-layer-shell and wlr-screencopy (niri, sway, Umbriel, Hyprland).
+wlr-layer-shell and, to see the screen, wlr-screencopy or
+ext-image-copy-capture (niri, sway, Umbriel, Hyprland); companion mode needs
+both of those. No other program is run to take the picture.
 
 ## Use
 

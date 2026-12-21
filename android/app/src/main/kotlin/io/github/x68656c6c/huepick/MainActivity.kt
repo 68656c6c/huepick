@@ -22,6 +22,8 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * The one screen. A picture comes in by being chosen, taken or shared; the
@@ -34,6 +36,7 @@ class MainActivity : Activity() {
     internal lateinit var panel: HistoryPanel
     private lateinit var history: History
     private lateinit var hint: TextView
+    internal lateinit var strip: Strip
     private lateinit var topBar: LinearLayout
     private lateinit var bottomBar: LinearLayout
     private lateinit var formatChip: TextView
@@ -52,6 +55,7 @@ class MainActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private val described = HashMap<Int, Described?>()
     private var copyFormat = 0
+    private var bottomEdge = 0
     private var backCallback: OnBackInvokedCallback? = null
 
     /** The picture that is open, kept so that it is back after the app was put away. */
@@ -64,6 +68,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        Palette.phone(this, dark)?.let { Native.setTheme(dark, it) }
         palette = Palette(Native.theme(dark)?.takeIf { it.size == 7 } ?: Palette.FALLBACK)
         history = History(File(filesDir, "history"))
         copyFormat = prefs.getInt("copy", 0).coerceIn(0, Described.FORMATS - 1)
@@ -86,7 +91,6 @@ class MainActivity : Activity() {
     private fun build() {
         val root = FrameLayout(this)
         picker = PickerView(this, palette, dark)
-        picker.copy = copyFormat
         picker.areaMode = prefs.getBoolean("area", false)
         picker.onPick = {
             copied = false
@@ -94,8 +98,10 @@ class MainActivity : Activity() {
         }
         picker.onCardChange = {
             showChips()
+            showStrip()
             watchBack()
         }
+        picker.onShown = ::showStrip
         root.addView(picker, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         hint = label(WELCOME, 16f, palette.onSurfaceVariant).apply {
@@ -103,6 +109,11 @@ class MainActivity : Activity() {
             setPadding(dpi(32f), 0, dpi(32f), 0)
         }
         root.addView(hint, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+
+        strip = Strip(this, palette)
+        strip.show(false)
+        strip.setOnClickListener { picker.cardOpen = true }
+        root.addView(strip, FrameLayout.LayoutParams(min(dpi(400f), (resources.displayMetrics.widthPixels * 0.94f).toInt()), FrameLayout.LayoutParams.WRAP_CONTENT))
 
         topBar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val historyButton = pill("history", palette)
@@ -120,17 +131,17 @@ class MainActivity : Activity() {
         formatChip.setOnClickListener {
             copyFormat = (copyFormat + 1) % Described.FORMATS
             prefs.edit().putInt("copy", copyFormat).apply()
-            picker.copy = copyFormat
             showChips()
         }
         topBar.addView(formatChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dpi(8f) })
-        copyButton = pill("copy", palette, filled = true)
+        copyButton = pill("copy", palette)
         copyButton.setOnClickListener { copyPick() }
         topBar.addView(copyButton)
         root.addView(topBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
         bottomBar = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        chooseButton = pill("choose a picture", palette, filled = true)
+        chooseButton = pill("open picture", palette)
+        chooseButton.contentDescription = "Choose a picture"
         chooseButton.setOnClickListener { choose() }
         // short: three buttons share the width of a phone here
         shootButton = pill("camera", palette)
@@ -139,6 +150,7 @@ class MainActivity : Activity() {
         viewChip = pill("", palette)
         viewChip.setOnClickListener {
             view = (view + 1) % VIEWS.size
+            picker.vision = view
             showChips()
             look()
         }
@@ -155,11 +167,13 @@ class MainActivity : Activity() {
             topBar.setPadding(l + pad, t + dpi(8f), r + pad, dpi(8f))
             bottomBar.setPadding(l + pad, dpi(8f), r + pad, b + dpi(12f))
             panel.setInsets(t, b)
+            bottomEdge = b
             picker.setEdges(l, r, b)
             insets
         }
         val bars = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             picker.setBars(topBar.height, if (bottomBar.visibility == View.VISIBLE) bottomBar.height else 0)
+            showStrip()
         }
         topBar.addOnLayoutChangeListener(bars)
         bottomBar.addOnLayoutChangeListener(bars)
@@ -209,15 +223,34 @@ class MainActivity : Activity() {
         formatChip.contentDescription = "Copies ${name.uppercase()}. Tap for the next format."
         areaChip.text = if (picker.areaMode) "area: on" else "area: off"
         areaChip.contentDescription = if (picker.areaMode) "A drag marks an area. Tap to pick single pixels." else "A touch picks one pixel. Tap to mark areas by dragging."
-        areaChip.background = pill("", palette, filled = picker.areaMode).background
-        areaChip.setTextColor(if (picker.areaMode) palette.onPrimary else palette.onSurface)
+        areaChip.dress(palette, if (picker.areaMode) Look.ON else Look.PLAIN)
         val ready = picker.pick != null
+        // one button stands out: the way to get a picture, then the way to get its colour
+        copyButton.dress(palette, if (ready) Look.MAIN else Look.PLAIN)
         copyButton.alpha = if (ready) 1f else 0.4f
+        chooseButton.dress(palette, if (picker.hasPicture) Look.PLAIN else Look.MAIN)
         copyButton.contentDescription = if (ready) "Copy the picked colour as ${name.uppercase()}, and keep it in the history" else "Copy. Pick a colour first."
         viewChip.text = "view: ${VIEWS[view]}"
         viewChip.contentDescription = "The picture is shown ${VIEW_SAID[view]}. Tap for the next kind of colour vision."
-        viewChip.background = pill("", palette, filled = view != 0).background
-        viewChip.setTextColor(if (view != 0) palette.onPrimary else palette.onSurface)
+        viewChip.dress(palette, if (view != 0) Look.ON else Look.PLAIN)
+    }
+
+    /** The strip says what is picked or hovered over, at the bottom unless that is what it would cover. */
+    private fun showStrip() {
+        val d = if (picker.stripVisible) describe(picker.shownRgb) else null
+        strip.show(d != null)
+        if (d == null) return
+        strip.say(picker.shownRgb, d)
+        val gap = dpi(8f)
+        val below = max(picker.barBottom, bottomEdge) + gap
+        val low = picker.aimY > picker.height - below - dpi(56f + 32f)
+        val side = Gravity.CENTER_HORIZONTAL or if (low) Gravity.TOP else Gravity.BOTTOM
+        val at = strip.layoutParams as FrameLayout.LayoutParams
+        if (at.gravity == side && at.topMargin == picker.barTop + gap && at.bottomMargin == below) return
+        at.gravity = side
+        at.topMargin = picker.barTop + gap
+        at.bottomMargin = below
+        strip.layoutParams = at
     }
 
     /**
@@ -371,12 +404,12 @@ class MainActivity : Activity() {
 
     private fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
-    // ---- back takes away the panel, then the card, then leaves
+    // ---- back takes away the panel, then the card, then the pick, then leaves
 
     private fun somethingToClose() = panel.isOpen || picker.hasCard
 
     private fun stepBack() {
-        if (panel.isOpen) panel.back() else picker.dismissCard()
+        if (panel.isOpen) panel.back() else if (picker.cardOpen && picker.hasCard) picker.cardOpen = false else picker.dismissCard()
     }
 
     /** From Android 13 the system asks ahead of time whether back is ours. */
@@ -409,14 +442,14 @@ class MainActivity : Activity() {
         private const val WELCOME = "choose a picture or take one, or share one to huepick from another app. then touch it to pick a colour, and \"copy\" to copy it."
 
         /** The kinds of colour vision the picture can be shown through, in the bridge's order. */
-        private val VIEWS = listOf("normal", "protan", "deutan", "tritan", "grey")
+        private val VIEWS = listOf("normal", "protan", "deutan", "tritan", "greyscale")
         private val VIEW_SAID = listOf("as it is", "as protan eyes see it", "as deutan eyes see it", "as tritan eyes see it", "without colour")
         private const val UNREADABLE = "that picture could not be opened"
 
         /**
-         * The core's copy formats, in its order, as the chip names them. The
-         * app's own words are all in small letters, as the owner prefers; the
-         * card is the desktop's and a colour's name and codes are its own.
+         * The core's copy formats, in its order, as the chip names them. All
+         * of huepick's words are in small letters, as the owner prefers; a
+         * colour's name and codes are its own.
          */
         private val FORMATS = listOf("hex", "rgb", "hsl", "oklch")
     }

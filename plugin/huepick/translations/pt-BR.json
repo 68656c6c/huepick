@@ -2,7 +2,7 @@
   "color_copied": "Cor {color} copiada.",
   "color_picked": "Cor {color} selecionada.",
   "color_picker": "Seletor de Cores",
-  "could_not_parse": "não foi possível extrair a saída do hyprpicker.",
+  "could_not_parse": "Não foi possível ler uma cor do seletor.",
   "glyph": "Símbolo",
   "hex": "HEX",
   "hyprpicker_not_installed": "hyprpicker não está instalado.",
@@ -33,7 +33,7 @@
       "label": "Hexadecimal em Minúsculas"
     },
     "hyprpicker_no_zoom": {
-      "description": "Dpesativa a lupa ao selecionar a cor.",
+      "description": "Desativa a lupa ao selecionar a cor.",
       "label": "Desabilitar Lupa"
     },
     "hyprpicker_radius": {
@@ -49,12 +49,13 @@
       "label": "Hexadecimal em Minúsculas"
     },
     "main-colorspace": {
-      "description": "Espaço de cores principal para o hyprpicker e o painel.",
-      "label": "Espaço de Cores Principal",
+      "description": "O formato copiado após uma seleção e mostrado primeiro no painel. No huepick, Tab o altera para uma seleção.",
+      "label": "Formato principal",
       "options": {
         "hex": "HEX",
+        "rgb": "RGB(A)",
         "hsl": "HSL(A)",
-        "rgb": "RGB(A)"
+        "oklch": "OKLCH"
       }
     },
     "notify-on-copy": {
@@ -65,14 +66,48 @@
       "description": "Ferramenta usada para selecionar cores na tela.",
       "label": "Ferramenta de Seleção",
       "options": {
-        "grim_slurp": "Grim + Slurp",
-        "hyprpicker": "Hyprpicker"
+        "huepick": "Huepick",
+        "hyprpicker": "Hyprpicker",
+        "grim_slurp": "Grim + Slurp"
       }
     },
     "swatch_radius": {
       "description": "Raio dos cantos das amostras do histórico e da prévia da cor atual.",
       "label": "Arredondamento de Cantos das Amostras"
+    },
+    "my-vision": {
+      "label": "Minha visão de cores",
+      "description": "Destaca como o seu tipo de visão vê a cor.",
+      "options": {
+        "none": "Não definida",
+        "protan": "Protan (vermelho fraco)",
+        "deutan": "Deutan (verde fraco)",
+        "tritan": "Tritan (azul fraco)",
+        "achroma": "Escala de cinza (acromatopsia)"
+      }
+    },
+    "name-list": {
+      "label": "Nomes das cores",
+      "description": "Qual lista de nomes usar: cerca de 32.000 nomes, ou 5.000 selecionados.",
+      "options": {
+        "full": "Todos os nomes",
+        "bestof": "Os melhores"
+      }
+    },
+    "vision-severity": {
+      "label": "Intensidade da simulação",
+      "description": "Quão forte é a simulação do daltonismo, em porcentagem."
     }
   },
-  "tool_missing": "{tool} não está instalado. Você pode alterar a ferramenta de seleção nas configurações do plugin."
+  "tool_missing": "{tool} não está instalado. Você pode alterar a ferramenta de seleção nas configurações do plugin.",
+  "color_picked_named": "{color}: {name}",
+  "looks_like": "Como aparece",
+  "nearest_to": "cor com nome mais próxima {hex}, ΔE {de}",
+  "yours": "a sua",
+  "vision": {
+    "protan": "Protan, vermelho fraco",
+    "deutan": "Deutan, verde fraco",
+    "tritan": "Tritan, azul fraco",
+    "achroma": "Escala de cinza"
+  }
 }

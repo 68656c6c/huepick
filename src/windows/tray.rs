@@ -48,8 +48,8 @@ const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
 const HK_PICK: i32 = 1;
 const HK_COMPANION: i32 = 2;
-const PICK_KEY: (u32, &str) = (b'C' as u32, "Win+Alt+C");
-const COMPANION_KEY: (u32, &str) = (b'N' as u32, "Win+Alt+N");
+const PICK_KEY: (u32, &str) = (b'C' as u32, "win+alt+c");
+const COMPANION_KEY: (u32, &str) = (b'N' as u32, "win+alt+n");
 
 const ID_PICK: usize = 1;
 const ID_COMPANION: usize = 2;
@@ -266,7 +266,7 @@ impl Tray {
         // the pick copied it, in the format its card marked
         let Some(c) = colour::parse_hex(hex) else { return };
         let named = colour::nearest(c, self.list);
-        let text = format!("{}, {}. Copied as {}.", hex.to_uppercase(), colour::plain_description(c), colour::CopyFormat::load().value(c));
+        let text = format!("{}, {}. copied as {}", hex.to_uppercase(), colour::plain_description(c), colour::CopyFormat::load().value(c));
         self.balloon(named.name, &text, false);
     }
 
@@ -291,14 +291,14 @@ impl Tray {
         let on_startup = reg_string(HKEY_CURRENT_USER, RUN_KEY, "huepick").is_some();
         let cmd = unsafe {
             let m = CreatePopupMenu();
-            AppendMenuW(m, MF_STRING, ID_PICK, wide(&format!("Pick a colour\t{}", PICK_KEY.1)).as_ptr());
+            AppendMenuW(m, MF_STRING, ID_PICK, wide(&format!("pick a colour\t{}", PICK_KEY.1)).as_ptr());
             let check = if companion::running() { MF_CHECKED } else { 0 };
-            AppendMenuW(m, MF_STRING | check, ID_COMPANION, wide(&format!("Companion\t{}", COMPANION_KEY.1)).as_ptr());
+            AppendMenuW(m, MF_STRING | check, ID_COMPANION, wide(&format!("companion\t{}", COMPANION_KEY.1)).as_ptr());
             AppendMenuW(m, MF_SEPARATOR, 0, null());
             let check = if on_startup { MF_CHECKED } else { 0 };
-            AppendMenuW(m, MF_STRING | check, ID_STARTUP, wide("Start with Windows").as_ptr());
-            AppendMenuW(m, MF_STRING, ID_KEYS, wide("Keys").as_ptr());
-            AppendMenuW(m, MF_STRING, ID_QUIT, wide("Quit").as_ptr());
+            AppendMenuW(m, MF_STRING | check, ID_STARTUP, wide("start with windows").as_ptr());
+            AppendMenuW(m, MF_STRING, ID_KEYS, wide("keys").as_ptr());
+            AppendMenuW(m, MF_STRING, ID_QUIT, wide("quit").as_ptr());
             let mut p = POINT { x: 0, y: 0 };
             GetCursorPos(&mut p);
             // without this the menu stays open after a click elsewhere
@@ -386,4 +386,4 @@ fn make_icon() -> HICON {
 }
 
 /// The tray's hotkeys, for the key reference.
-pub const HOTKEYS: KeyGroup<'static> = &[("Pick from anywhere", &[PICK_KEY.1]), ("Companion on or off", &[COMPANION_KEY.1])];
+pub const HOTKEYS: KeyGroup<'static> = &[("pick from anywhere", &[PICK_KEY.1]), ("companion on or off", &[COMPANION_KEY.1])];

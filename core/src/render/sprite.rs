@@ -72,7 +72,7 @@ pub(super) struct CardKey {
     pub(super) u: u32,
     pub(super) radius: u32,
     pub(super) colours: [[u8; 3]; 5],
-    pub(super) copy: CopyFormat,
+    pub(super) copy: Option<CopyFormat>,
     pub(super) vision: Vision,
     pub(super) dominant: usize,
 }

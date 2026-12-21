@@ -14,23 +14,18 @@ pub(super) fn vision_name(v: Vision) -> &'static str {
         Vision::Protan => "protan, red-weak",
         Vision::Deutan => "deutan, green-weak",
         Vision::Tritan => "tritan, blue-weak",
-        Vision::Achroma => "no colour",
+        Vision::Achroma => "greyscale",
     }
 }
 
 pub(super) fn vision_label(v: Vision) -> &'static str {
     match v {
-        Vision::Normal => "Normal",
-        Vision::Protan => "Protan",
-        Vision::Deutan => "Deutan",
-        Vision::Tritan => "Tritan",
-        Vision::Achroma => "Greyscale",
+        Vision::Normal => "normal",
+        Vision::Protan => "protan",
+        Vision::Deutan => "deutan",
+        Vision::Tritan => "tritan",
+        Vision::Achroma => "greyscale",
     }
-}
-
-pub(super) fn capitalise(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 /// The card beside the sample. Its panel, frames and labels are drawn once
@@ -44,7 +39,7 @@ pub(super) fn card(out: &mut PixmapMut, base: PixmapRef, u: f32, s: &Sample, sel
         u: u.to_bits(),
         radius: opt.radius_scale.to_bits(),
         colours: [theme.surface, theme.outline, theme.primary, theme.on_surface, theme.on_surface_variant],
-        copy: opt.copy,
+        copy: opt.mark_copy.then_some(opt.copy),
         vision: opt.vision,
         dominant: s.dominant.len(),
     };
@@ -132,11 +127,11 @@ pub(super) fn card_layer(out: &mut PixmapMut, x: f32, y: f32, dominant: usize, l
         let desc = sub.fit(
             &format!(
                 "{} · ΔE {:.1} · {}",
-                capitalise(&colour::plain_description(s.colour)),
+                colour::plain_description(s.colour),
                 named.delta_e,
                 match (s.rect.2, s.rect.3) {
                     (1, 1) => "1 px".to_string(),
-                    (w, h) => format!("{w}×{h} px average"),
+                    (w, h) => format!("{w}×{h} px area average"),
                 }
             ),
             inner - head_h - 12.0 * u,
@@ -170,19 +165,19 @@ pub(super) fn card_layer(out: &mut PixmapMut, x: f32, y: f32, dominant: usize, l
     });
     let (kt, vt) = (body(12.0), body(14.0));
     let mut ry = ly + 2.0 * u;
-    for (i, (k, fmt)) in ["Hex", "RGB", "HSL", "OKLCH"].into_iter().zip(CopyFormat::ALL).enumerate() {
+    for (i, fmt) in CopyFormat::ALL.into_iter().enumerate() {
         match &rows {
             Some(rows) => {
                 vt.draw_mid(out, &rows[i], vx + 60.0 * u, ry + 8.0 * u, theme.on_surface, 1.0);
             }
             None => {
-                if fmt == opt.copy {
+                if opt.mark_copy && fmt == opt.copy {
                     // a tint and a word, so the choice does not rest on colour alone
                     fill_round(out, vx - 6.0 * u, ry - 3.0 * u, ix + inner - vx, 22.0 * u, r_small, theme.primary, 0.16);
-                    let tag = "COPY";
+                    let tag = "copy";
                     kt.draw_mid(out, tag, ix + inner - 14.0 * u - kt.width(tag), ry + 8.0 * u, theme.primary, 1.0);
                 }
-                kt.draw_mid(out, k, vx, ry + 8.0 * u, theme.on_surface_variant, 1.0);
+                kt.draw_mid(out, fmt.label(), vx, ry + 8.0 * u, theme.on_surface_variant, 1.0);
             }
         }
         ry += 24.0 * u;
@@ -194,7 +189,7 @@ pub(super) fn card_layer(out: &mut PixmapMut, x: f32, y: f32, dominant: usize, l
     if live.is_none() {
         fill_round(out, ix, cy, inner, vision_h, r_card, theme.surface, 1.0);
         stroke_round(out, ix, cy, inner, vision_h, r_card, u.max(1.0), theme.outline, 1.0);
-        section.draw(out, "How it looks", ix + 12.0 * u, cy + 12.0 * u, theme.primary, 1.0);
+        section.draw(out, "how it looks", ix + 12.0 * u, cy + 12.0 * u, theme.primary, 1.0);
     }
     let mut ry = cy + 12.0 * u + 22.0 * u;
     for v in Vision::DEFICIENT {
@@ -225,7 +220,7 @@ pub(super) fn card_layer(out: &mut PixmapMut, x: f32, y: f32, dominant: usize, l
         if live.is_none() {
             fill_round(out, ix, cy, inner, area_h - gap, r_card, theme.surface, 1.0);
             stroke_round(out, ix, cy, inner, area_h - gap, r_card, u.max(1.0), theme.outline, 1.0);
-            section.draw(out, "Most of the area", ix + 12.0 * u, cy + 12.0 * u, theme.primary, 1.0);
+            section.draw(out, "most of the area", ix + 12.0 * u, cy + 12.0 * u, theme.primary, 1.0);
         }
         let mut ry = cy + 12.0 * u + 22.0 * u;
         for (c, share) in live.iter().flat_map(|(_, s, _)| &s.dominant) {
@@ -240,10 +235,13 @@ pub(super) fn card_layer(out: &mut PixmapMut, x: f32, y: f32, dominant: usize, l
     }
 }
 
-/// The pixels around the pointer, eleven across, enlarged into a square of
+/// How many pixels across the loupe shows.
+pub const LOUPE: u32 = 11;
+
+/// The pixels around the pointer, `LOUPE` across, enlarged into a square of
 /// `ls` at (lx, ly) with the middle one outlined.
 pub(super) fn loupe(out: &mut PixmapMut, base: PixmapRef, cursor: (f32, f32), (lx, ly, ls): (f32, f32, f32), r: f32, theme: &Theme, u: f32) {
-    const N: i32 = 11;
+    const N: i32 = LOUPE as i32;
     let (lx, ly, size) = (lx.round(), ly.round(), ls.round());
     let cell = size / N as f32;
     let (px, py) = (cursor.0 as i32, cursor.1 as i32);

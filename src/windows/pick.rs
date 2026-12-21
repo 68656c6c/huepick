@@ -318,8 +318,10 @@ impl State {
                         }
                     }
                     VK_ESCAPE | VK_Q => unsafe { PostQuitMessage(0) },
-                    VK_TAB => {
-                        self.opt.vision = self.opt.vision.next();
+                    // bit 30 marks a held key repeating
+                    VK_TAB if lp & (1 << 30) == 0 => {
+                        self.opt.copy = self.opt.copy.next();
+                        self.opt.copy.save();
                         for j in 0..self.wins.len() {
                             self.invalidate(j);
                         }
@@ -333,12 +335,11 @@ impl State {
                 }
                 Some(0)
             }
-            // Alt cycles the copy format; handled here so it does not open the
-            // window menu. Bit 30 marks a held key repeating.
+            // Alt changes the view; handled here so it does not open the
+            // window menu.
             WM_SYSKEYDOWN if wp as u16 == VK_MENU => {
                 if lp & (1 << 30) == 0 {
-                    self.opt.copy = self.opt.copy.next();
-                    self.opt.copy.save();
+                    self.opt.vision = self.opt.vision.next();
                     for j in 0..self.wins.len() {
                         self.invalidate(j);
                     }

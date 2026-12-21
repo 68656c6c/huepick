@@ -3,6 +3,8 @@
 
 use super::*;
 
+pub use super::card::LOUPE;
+
 /// Room around the card for its shadow, which reaches 12 out and 4 down.
 pub fn card_margin(u: f32) -> f32 {
     (18.0 * u).ceil()
@@ -26,7 +28,7 @@ pub fn card_alone(out: &mut PixmapMut, picture: PixmapRef, s: &Sample, sel: &Sel
     card_extent(s.dominant.len(), u)
 }
 
-/// What the card calls a kind of colour vision in its "How it looks" rows.
+/// What the card calls a kind of colour vision in its "how it looks" rows.
 pub fn vision_title(v: Vision) -> &'static str {
     vision_label(v)
 }

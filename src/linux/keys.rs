@@ -36,9 +36,9 @@ use crate::Args;
 const BTN_LEFT: u32 = 0x110;
 
 pub const GLOBAL: KeyGroup<'static> = &[
-    ("Pick a colour from a keybind", &["huepick"]),
-    ("Companion on or off", &["huepick companion"]),
-    ("This card", &["huepick keys"]),
+    ("pick a colour from a keybind", &["huepick"]),
+    ("companion on or off", &["huepick companion"]),
+    ("this card", &["huepick keys"]),
 ];
 
 struct App {

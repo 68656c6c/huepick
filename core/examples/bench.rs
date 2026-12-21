@@ -30,7 +30,7 @@ fn main() {
     let shot = test_shot(w, h);
     let theme = Theme::default();
     let fonts = Fonts::load(None, |_, _| None);
-    let opt = Options { list: NameList::Full, severity: 1.0, vision: Vision::Normal, radius_scale: 1.0, copy: CopyFormat::Hex, keys: false, keys_hover: false };
+    let opt = Options { list: NameList::Full, severity: 1.0, vision: Vision::Normal, radius_scale: 1.0, copy: CopyFormat::Hex, mark_copy: true, keys: false, keys_hover: false };
 
     time("filter_frame (protan)", 5, |_| {
         std::hint::black_box(render::filter_frame(&shot, Vision::Protan, 1.0));

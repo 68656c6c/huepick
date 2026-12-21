@@ -25,7 +25,7 @@ from a still picture instead of from the live screen.
    - Picking copies the code to the clipboard in the chosen format, as the
      desktop does, and adds the colour to the history.
    - The format is shown on the picker screen; tapping it steps to the next
-     one (the desktop's Alt key). The choice is remembered.
+     one (the desktop's Tab key). The choice is remembered.
 3. **S Pen.** The pen hovers, so it behaves like the desktop mouse.
    - Hover: the loupe and card follow, nothing is picked.
    - Touch and lift without moving: picks the pixel.
@@ -55,7 +55,7 @@ from a still picture instead of from the live screen.
 - iOS. The Play Store. Syncing history between devices.
 - The desktop companion and key-card modes.
 - Two desktop controls, for the first version: resizing the hover square
-  (scroll) and simulating the whole view (Tab). A drag covers the first; the
+  (scroll) and simulating the whole view (Alt). A drag covers the first; the
   history's detail view covers the second for one colour.
 
 ## Anti-goals
@@ -208,3 +208,17 @@ The owner picked the first.
   `android/debug.keystore`, which is public; the owner chose that for now. The
   release workflow signs with the owner's key instead once the repository's
   secrets hold one.
+
+## As built
+
+Where the owner, on using it, asked for something else than the above:
+
+- Picking copies nothing. "copy" copies what is picked and keeps it in the
+  history.
+- The card does not come up by itself. A pick shows a strip with the colour,
+  its name and its hex; "details" on it opens the card, and a tap on the card
+  or back folds it away. The card is also out of the way while a drag goes on.
+- The card marks no copy format here: the mark looked like a button.
+- The picture, the loupe and the marked vision row all follow "view".
+- From Android 12 the colours come from the phone's wallpaper. All text is in
+  the card's font and in small letters.

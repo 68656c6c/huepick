@@ -9,10 +9,10 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
-use huepick_core::{PixmapMut, PixmapRef, colour::CopyFormat, render::Selection};
+use huepick_core::{PixmapMut, PixmapRef, render::Selection, theme};
 use jni::{
     JNIEnv,
-    objects::{JClass, JIntArray, JObject, JObjectArray},
+    objects::{JByteBuffer, JClass, JIntArray, JObject, JObjectArray},
     sys::{jboolean, jfloat, jint},
 };
 
@@ -137,7 +137,7 @@ pub extern "system" fn Java_io_github_x68656c6c_huepick_Native_card<'l>(
     ay: jfloat,
     area: jboolean,
     u: jfloat,
-    copy: jint,
+    view: jint,
     dark: jboolean,
 ) -> JIntArray<'l> {
     let drawn = (|| {
@@ -148,10 +148,10 @@ pub extern "system" fn Java_io_github_x68656c6c_huepick_Native_card<'l>(
             return None;
         }
         let sel = Selection { cursor: (cx, cy), anchor: (area != 0).then_some((ax, ay)), hover_size: 1 };
-        let copy = CopyFormat::ALL[(copy.max(0) as usize) % CopyFormat::ALL.len()];
+        let view = usize::try_from(view).unwrap_or(0);
         let src = picture.pixmap()?;
         let mut dst = out.pixmap_mut()?;
-        catch_unwind(AssertUnwindSafe(|| picker().lock().unwrap_or_else(|e| e.into_inner()).card(src, &mut dst, &sel, u, copy, dark != 0))).ok()
+        catch_unwind(AssertUnwindSafe(|| picker().lock().unwrap_or_else(|e| e.into_inner()).card(src, &mut dst, &sel, u, view, dark != 0))).ok()
     })();
     ints(&mut env, &drawn.unwrap_or_default())
 }
@@ -183,4 +183,22 @@ pub extern "system" fn Java_io_github_x68656c6c_huepick_Native_cardExtent<'l>(mu
 pub extern "system" fn Java_io_github_x68656c6c_huepick_Native_theme<'l>(mut env: JNIEnv<'l>, _: JClass<'l>, dark: jboolean) -> JIntArray<'l> {
     let colours = picker().lock().unwrap_or_else(|e| e.into_inner()).theme_colours(dark != 0);
     ints(&mut env, &colours)
+}
+
+/// `Native.setTheme(dark, colours)`: the phone's own colours, in `theme`'s order.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_x68656c6c_huepick_Native_setTheme<'l>(env: JNIEnv<'l>, _: JClass<'l>, dark: jboolean, colours: JIntArray<'l>) {
+    let mut c = [0; 7];
+    if !colours.as_raw().is_null() && env.get_array_length(&colours).ok() == Some(7) && env.get_int_array_region(&colours, 0, &mut c).is_ok() {
+        picker().lock().unwrap_or_else(|e| e.into_inner()).set_theme(dark != 0, c);
+    }
+}
+
+/// `Native.font()`: the card's font file, in place, for the app's own text.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_x68656c6c_huepick_Native_font<'l>(mut env: JNIEnv<'l>, _: JClass<'l>) -> JByteBuffer<'l> {
+    let font = theme::body_font();
+    // SAFETY: the bytes are part of the program and never go away. Kotlin
+    // only hands the buffer to the system's font reader, which does not write.
+    unsafe { env.new_direct_byte_buffer(font.as_ptr() as *mut u8, font.len()) }.unwrap_or_else(|_| JByteBuffer::from(JObject::null()))
 }

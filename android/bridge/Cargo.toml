@@ -1,0 +1,16 @@
+[package]
+name = "huepick-android"
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+description = "What the Android app asks of huepick's core, and the JNI it asks through"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+huepick-core = { path = "../../core" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", default-features = false }

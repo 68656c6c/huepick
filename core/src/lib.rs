@@ -7,7 +7,7 @@ pub mod oklab;
 pub mod render;
 pub mod theme;
 
-pub use tiny_skia::{Pixmap, PixmapMut};
+pub use tiny_skia::{Pixmap, PixmapMut, PixmapRef};
 
 pub fn load_ppm(bytes: &[u8]) -> Option<Pixmap> {
     // P6 <w> <h> <max> then raw RGB; grim writes no comments

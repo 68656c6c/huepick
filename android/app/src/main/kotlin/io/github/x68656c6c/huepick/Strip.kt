@@ -2,6 +2,7 @@ package io.github.x68656c6c.huepick
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -14,7 +15,10 @@ import android.widget.LinearLayout
  */
 @SuppressLint("ViewConstructor")
 class Strip(context: Context, private val palette: Palette) : LinearLayout(context) {
-    private val swatch = View(context)
+    /** Made once; a drag only changes what is in them. */
+    private val colour: GradientDrawable = context.swatch(0, palette)
+    private val swatch: View = View(context).apply { background = colour }
+    private var shown: Int? = null
     private val name = context.label("", 16f, palette.onSurface, bold = true)
     private val what = context.label("", 14f, palette.onSurfaceVariant)
 
@@ -41,7 +45,9 @@ class Strip(context: Context, private val palette: Palette) : LinearLayout(conte
     }
 
     fun say(rgb: Int, d: Described) {
-        swatch.background = context.swatch(rgb, palette)
+        if (rgb == shown) return
+        shown = rgb
+        colour.setColor(Palette.opaque(rgb))
         val hex = d.formats.first().second
         name.text = d.name
         what.text = "${d.description} · $hex"

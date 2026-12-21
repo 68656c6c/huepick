@@ -254,11 +254,11 @@ impl CopyFormat {
             CopyFormat::Rgb => format!("rgb({}, {}, {})", rgb[0], rgb[1], rgb[2]),
             CopyFormat::Hsl => {
                 let [h, s, l] = hsl(rgb);
-                format!("hsl({h:.0}, {s:.0}%, {l:.0}%)")
+                format!("hsl({:.0}, {s:.0}%, {l:.0}%)", hue(h, 1.0))
             }
             CopyFormat::Oklch => {
                 let [l, c, h] = oklch(rgb);
-                format!("oklch({l:.3} {c:.3} {h:.1})")
+                format!("oklch({l:.3} {c:.3} {:.1})", hue(h, 0.1))
             }
         }
     }
@@ -282,6 +282,13 @@ impl CopyFormat {
         }
         let _ = std::fs::write(p, self.label());
     }
+}
+
+/// A hue as it is written to the nearest `step` degrees: one that would
+/// round up to a full turn is 0.
+pub fn hue(h: f32, step: f32) -> f32 {
+    let rounded = (h / step).round() * step;
+    if rounded >= 360.0 { 0.0 } else { rounded }
 }
 
 pub fn oklch(rgb: [u8; 3]) -> [f32; 3] {
@@ -401,12 +408,12 @@ pub fn describe_json(rgb: [u8; 3], list: NameList, severity: f32) -> String {
         rgb[0],
         rgb[1],
         rgb[2],
-        hh,
+        hue(hh, 1.0),
         hs,
         hl,
         ol,
         oc,
-        oh,
+        hue(oh, 0.1),
         json_escape(n.name),
         hex(n.rgb),
         n.delta_e,
@@ -476,5 +483,21 @@ mod tests {
             f = f.next();
         }
         assert_eq!(f, CopyFormat::Hex);
+    }
+
+    #[test]
+    fn a_colour_that_is_not_hex_is_no_colour() {
+        // eight bytes, but the sixth falls inside a character
+        assert_eq!(parse_hex("aa€€"), None);
+        assert_eq!(parse_hex("ééé"), None);
+        assert_eq!(parse_hex("+12345"), None);
+        assert_eq!(parse_hex("#0x3A7BD5"), Some([0x3a, 0x7b, 0xd5]));
+        assert_eq!(parse_hex("3a7bd5ff"), Some([0x3a, 0x7b, 0xd5]));
+    }
+
+    #[test]
+    fn a_hue_that_rounds_to_a_full_turn_is_written_as_zero() {
+        assert!(CopyFormat::Hsl.value([255, 0, 1]).starts_with("hsl(0, "), "{}", CopyFormat::Hsl.value([255, 0, 1]));
+        assert!(describe_json([255, 0, 1], NameList::BestOf, 1.0).contains("\"hsl\":[0,"));
     }
 }

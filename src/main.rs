@@ -109,7 +109,7 @@ fn parse() -> Result<Args, String> {
                 let v = val()?;
                 a.vision = Vision::parse(&v).ok_or(format!("unknown vision {v}"))?;
             }
-            "--severity" => a.severity = val()?.parse().map_err(|_| "bad severity".to_string())?,
+            "--severity" => a.severity = severity(&val()?)?,
             "--theme" => a.theme = Some(val()?.into()),
             "--font" => a.font = Some(val()?),
             "--radius-scale" => a.radius_scale = val()?.parse().map_err(|_| "bad radius scale".to_string())?,
@@ -122,6 +122,25 @@ fn parse() -> Result<Args, String> {
         }
     }
     Ok(a)
+}
+
+/// The strength of a simulation; "nan" and "inf" parse as numbers too.
+fn severity(v: &str) -> Result<f32, String> {
+    v.parse().ok().filter(|s| (0.0..=1.0).contains(s)).ok_or(format!("severity {v} is not a number from 0 to 1"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::severity;
+
+    #[test]
+    fn a_severity_is_a_number_from_0_to_1() {
+        assert_eq!(severity("0.5"), Ok(0.5));
+        assert_eq!(severity("1"), Ok(1.0));
+        for bad in ["nan", "inf", "-0.1", "1.5", "half"] {
+            assert!(severity(bad).is_err(), "{bad}");
+        }
+    }
 }
 
 fn theme_and_fonts(args: &Args) -> (Theme, Fonts) {

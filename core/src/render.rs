@@ -992,8 +992,8 @@ fn card_layer(out: &mut PixmapMut, x: f32, y: f32, dominant: usize, live: Option
         [
             colour::hex(s.colour).to_uppercase(),
             format!("{}, {}, {}", s.colour[0], s.colour[1], s.colour[2]),
-            format!("{hh:.0}°, {hs:.0}%, {hl:.0}%"),
-            format!("{ol:.2} {oc:.2} {oh:.0}°"),
+            format!("{:.0}°, {hs:.0}%, {hl:.0}%", colour::hue(hh, 1.0)),
+            format!("{ol:.2} {oc:.2} {:.0}°", colour::hue(oh, 1.0)),
         ]
     });
     let (kt, vt) = (body(12.0), body(14.0));

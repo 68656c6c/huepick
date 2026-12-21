@@ -1,19 +1,19 @@
 {
-  "color_copied": "Color {color} copied.",
-  "color_picked": "Color {color} picked.",
+  "color_copied": "Colour {color} copied.",
+  "color_picked": "Colour {color} picked.",
   "color_picker": "Colour picker",
-  "could_not_parse": "could not parse hyprpicker output.",
+  "could_not_parse": "Could not read a colour from the picker.",
   "glyph": "Glyph",
   "hex": "HEX",
   "hyprpicker_not_installed": "hyprpicker is not installed.",
-  "no_color_picked": "No color picked yet.",
-  "no_history": "No colors in history yet.",
+  "no_color_picked": "No colour picked yet.",
+  "no_history": "No colours in history yet.",
   "opacity": "Opacity",
-  "recent_colors": "Recent Colors",
+  "recent_colors": "Recent Colours",
   "rgb": "RGB",
   "settings": {
     "circular-swatch": {
-      "description": "Use circular swatches for recent colors; disable to follow the shell's corner roundness",
+      "description": "Use circular swatches for recent colours; disable to follow the shell's corner roundness",
       "label": "Circular Swatches"
     },
     "hyprpicker_cursor": {
@@ -21,11 +21,11 @@
       "label": "Show cursor"
     },
     "hyprpicker_disable_preview": {
-      "description": "Turns off the live color preview while picking.",
+      "description": "Turns off the live colour preview while picking.",
       "label": "Disable Live Preview"
     },
     "hyprpicker_format": {
-      "description": "Default color format to copy to clipboard (Hex or RGB).",
+      "description": "Default colour format to copy to clipboard (Hex or RGB).",
       "label": "Default Format"
     },
     "hyprpicker_lowercase": {
@@ -49,20 +49,21 @@
       "label": "Lowercase Hex"
     },
     "main-colorspace": {
-      "description": "Main colorspace for hyprpicker and panel.",
-      "label": "Main Colorspace",
+      "description": "The format copied after a pick and shown first in the panel. In huepick, Tab changes it for one pick.",
+      "label": "Main format",
       "options": {
         "hex": "HEX",
         "hsl": "HSL(A)",
-        "rgb": "RGB(A)"
+        "rgb": "RGB(A)",
+        "oklch": "OKLCH"
       }
     },
     "notify-on-copy": {
-      "description": "Notify on color copy through screen pick or panel button.",
+      "description": "Notify on colour copy through screen pick or panel button.",
       "label": "Notify on Copy"
     },
     "picker_tool": {
-      "description": "Tool used to pick colors from the screen.",
+      "description": "Tool used to pick colours from the screen.",
       "label": "Picker Tool",
       "options": {
         "grim_slurp": "Grim + Slurp",
@@ -71,7 +72,7 @@
       }
     },
     "swatch_radius": {
-      "description": "Corner radius of the history swatches and current-color preview.",
+      "description": "Corner radius of the history swatches and current-colour preview.",
       "label": "Swatches Corner Roundness"
     },
     "name-list": {
@@ -90,7 +91,7 @@
         "protan": "Protan (red-weak)",
         "deutan": "Deutan (green-weak)",
         "tritan": "Tritan (blue-weak)",
-        "achroma": "No colour (achromatopsia)"
+        "achroma": "Greyscale (achromatopsia)"
       }
     },
     "vision-severity": {
@@ -106,7 +107,7 @@
     "protan": "Protan, red-weak",
     "deutan": "Deutan, green-weak",
     "tritan": "Tritan, blue-weak",
-    "achroma": "No colour"
+    "achroma": "Greyscale"
   },
   "yours": "yours"
 }

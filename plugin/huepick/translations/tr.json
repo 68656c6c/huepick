@@ -2,7 +2,7 @@
   "color_copied": "{color} rengi kopyalandı.",
   "color_picked": "{color} rengi seçildi.",
   "color_picker": "Renk Seçici",
-  "could_not_parse": "hyprpicker çıktısı ayrıştırılamadı.",
+  "could_not_parse": "Seçiciden bir renk okunamadı.",
   "glyph": "Simge",
   "hex": "HEX",
   "hyprpicker_not_installed": "hyprpicker yüklü değil.",
@@ -42,6 +42,72 @@
     "swatch_radius": {
       "description": "Geçmiş renk örneklerinin ve geçerli renk önizlemesinin köşe yuvarlaklığı.",
       "label": "Renk Örnekleri Köşe Yuvarlaklığı"
+    },
+    "my-vision": {
+      "label": "Renk görüşüm",
+      "description": "Rengi sizin görüş türünüzün nasıl gördüğünü vurgular.",
+      "options": {
+        "none": "Ayarlanmadı",
+        "protan": "Protan (kırmızı zayıf)",
+        "deutan": "Deutan (yeşil zayıf)",
+        "tritan": "Tritan (mavi zayıf)",
+        "achroma": "Gri tonlama (akromatopsi)"
+      }
+    },
+    "name-list": {
+      "label": "Renk adları",
+      "description": "Hangi ad listesinin kullanılacağı: yaklaşık 32.000 ad veya seçilmiş 5.000 ad.",
+      "options": {
+        "full": "Tüm adlar",
+        "bestof": "En iyiler"
+      }
+    },
+    "vision-severity": {
+      "label": "Benzetim gücü",
+      "description": "Renk körlüğü benzetiminin gücü, yüzde olarak."
+    },
+    "main-colorspace": {
+      "label": "Ana biçim",
+      "description": "Seçimden sonra kopyalanan ve panelde ilk gösterilen biçim. huepick'te Tab tuşu bunu tek bir seçim için değiştirir.",
+      "options": {
+        "hex": "HEX",
+        "rgb": "RGB(A)",
+        "hsl": "HSL(A)",
+        "oklch": "OKLCH"
+      }
+    },
+    "circular-swatch": {
+      "label": "Yuvarlak Örnekler",
+      "description": "Son renkler için yuvarlak örnekler kullanır; kabuğun köşe yuvarlaklığını izlemek için kapatın."
+    },
+    "lowercase-hex": {
+      "label": "Küçük Harfli Hex",
+      "description": "Hex kodunu küçük harflerle verir."
+    },
+    "notify-on-copy": {
+      "label": "Kopyalamada Bildir",
+      "description": "Ekrandan veya panelden bir renk kopyalandığında bildirir."
+    },
+    "picker_tool": {
+      "label": "Seçim Aracı",
+      "description": "Ekrandan renk seçmek için kullanılan araç.",
+      "options": {
+        "huepick": "Huepick",
+        "hyprpicker": "Hyprpicker",
+        "grim_slurp": "Grim + Slurp"
+      }
     }
+  },
+  "rgb": "RGB",
+  "color_picked_named": "{color}: {name}",
+  "looks_like": "Nasıl görünür",
+  "nearest_to": "en yakın adlandırılmış renk {hex}, ΔE {de}",
+  "yours": "sizinki",
+  "tool_missing": "{tool} yüklü değil. Seçim aracını eklenti ayarlarından değiştirebilirsiniz.",
+  "vision": {
+    "protan": "Protan, kırmızı zayıf",
+    "deutan": "Deutan, yeşil zayıf",
+    "tritan": "Tritan, mavi zayıf",
+    "achroma": "Gri tonlama"
   }
 }

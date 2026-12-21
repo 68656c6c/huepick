@@ -2,7 +2,7 @@
   "color_copied": "Colore {color} copiato.",
   "color_picked": "Colore {color} selezionato.",
   "color_picker": "Selettore colore",
-  "could_not_parse": "impossibile leggere l'output di hyprpicker.",
+  "could_not_parse": "Impossibile leggere un colore dal selettore.",
   "glyph": "Icona",
   "hex": "HEX",
   "hyprpicker_not_installed": "hyprpicker non è installato.",
@@ -43,6 +43,71 @@
     "swatch_radius": {
       "description": "Raggio degli angoli dei campioni della cronologia e dell'anteprima del colore attuale.",
       "label": "Arrotondamento dei campioni"
+    },
+    "my-vision": {
+      "label": "La mia visione dei colori",
+      "description": "Evidenzia come il tuo tipo di visione vede il colore.",
+      "options": {
+        "none": "Non impostata",
+        "protan": "Protan (rosso debole)",
+        "deutan": "Deutan (verde debole)",
+        "tritan": "Tritan (blu debole)",
+        "achroma": "Scala di grigi (acromatopsia)"
+      }
+    },
+    "name-list": {
+      "label": "Nomi dei colori",
+      "description": "Quale elenco di nomi usare: circa 32.000 nomi, oppure 5.000 selezionati.",
+      "options": {
+        "full": "Tutti i nomi",
+        "bestof": "I migliori"
+      }
+    },
+    "vision-severity": {
+      "label": "Intensità della simulazione",
+      "description": "Quanto è forte la simulazione del daltonismo, in percentuale."
+    },
+    "main-colorspace": {
+      "label": "Formato principale",
+      "description": "Il formato copiato dopo una selezione e mostrato per primo nel pannello. In huepick, Tab lo cambia per una selezione.",
+      "options": {
+        "hex": "HEX",
+        "rgb": "RGB(A)",
+        "hsl": "HSL(A)",
+        "oklch": "OKLCH"
+      }
+    },
+    "circular-swatch": {
+      "label": "Campioni circolari",
+      "description": "Usa campioni circolari per i colori recenti; disattiva per seguire l'arrotondamento degli angoli della shell."
+    },
+    "lowercase-hex": {
+      "label": "HEX minuscolo",
+      "description": "Scrive il codice esadecimale in minuscolo."
+    },
+    "notify-on-copy": {
+      "label": "Notifica alla copia",
+      "description": "Notifica quando un colore viene copiato dallo schermo o dal pannello."
+    },
+    "picker_tool": {
+      "label": "Strumento di selezione",
+      "description": "Strumento usato per selezionare i colori dallo schermo.",
+      "options": {
+        "huepick": "Huepick",
+        "hyprpicker": "Hyprpicker",
+        "grim_slurp": "Grim + Slurp"
+      }
     }
+  },
+  "color_picked_named": "{color}: {name}",
+  "looks_like": "Come appare",
+  "nearest_to": "colore con nome più vicino {hex}, ΔE {de}",
+  "yours": "la tua",
+  "tool_missing": "{tool} non è installato. Puoi cambiare lo strumento di selezione nelle impostazioni del plugin.",
+  "vision": {
+    "protan": "Protan, rosso debole",
+    "deutan": "Deutan, verde debole",
+    "tritan": "Tritan, blu debole",
+    "achroma": "Scala di grigi"
   }
 }

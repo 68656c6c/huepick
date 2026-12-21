@@ -3,7 +3,7 @@ id = "68656c6c/huepick"
 name = "Huepick"
 description = "Pick a colour from the screen and see its name, and how each type of colour blindness sees it. Forked from oldirtty/color_picker."
 license = "MIT"
-version = "0.1.0"
+version = "0.2.0"
 plugin_api = 43
 icon = "palette"
 dependencies = ["huepick"]
@@ -64,7 +64,8 @@ description_key = "settings.main-colorspace.description"
 options = [
   { value = "hex", label_key = "settings.main-colorspace.options.hex" },
   { value = "rgb", label_key = "settings.main-colorspace.options.rgb" },
-  { value = "hsl", label_key = "settings.main-colorspace.options.hsl" }
+  { value = "hsl", label_key = "settings.main-colorspace.options.hsl" },
+  { value = "oklch", label_key = "settings.main-colorspace.options.oklch" }
 ]
 
 [[setting]]
@@ -147,7 +148,7 @@ id = "panel"
 entry = "panel.luau"
 width = 480
 height = "content"
-max_height = 540
+max_height = 610
 placement = "floating"
 position = "center"
 

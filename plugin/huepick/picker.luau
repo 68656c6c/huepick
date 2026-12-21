@@ -7,7 +7,8 @@ local picker = {}
 local function buildHyprpickerArgs()
   local args = { "hyprpicker", "-a" }
 
-  if COLORSPACE ~= "hex" then
+  -- it does not know oklch; what it prints as hex is copied over in the right format
+  if COLORSPACE == "rgb" or COLORSPACE == "hsl" then
     table.insert(args, "-f")
     table.insert(args, COLORSPACE)
   end
@@ -47,6 +48,20 @@ local function buildHyprpickerArgs()
   end
 
   return args
+end
+
+-- The colour in the main colorspace, as it is copied after a pick.
+local function textFor(hex: string): string
+  if COLORSPACE == "rgb" then
+    return color_utils.formatRgb(hex, 1)
+  elseif COLORSPACE == "hsl" then
+    return color_utils.formatHsl(hex, 1)
+  elseif COLORSPACE == "oklch" then
+    return color_utils.formatOklch(hex, 1)
+  elseif noctalia.getConfig("lowercase-hex") then
+    return hex:lower()
+  end
+  return hex
 end
 
 function picker.severity(): string
@@ -106,7 +121,7 @@ function picker.runPicker(onResult)
       return
     end
 
-    local argv = "huepick --list " .. (noctalia.getConfig("name-list") or "full") .. " --severity " .. picker.severity()
+    local argv = "huepick --json --copy " .. (COLORSPACE or "hex") .. " --list " .. (noctalia.getConfig("name-list") or "full") .. " --severity " .. picker.severity()
     local radius = tonumber(noctalia.getSetting("shell.corner_radius_scale"))
     if radius ~= nil then
       argv = argv .. string.format(" --radius-scale %.2f", radius)
@@ -131,13 +146,16 @@ function picker.runPicker(onResult)
         return
       end
       hex = hex:upper()
-      local copyText = hex
-      if COLORSPACE == "rgb" then
-        copyText = color_utils.formatRgb(hex, 1)
-      elseif COLORSPACE == "hsl" then
-        copyText = color_utils.formatHsl(hex, 1)
-      elseif noctalia.getConfig("lowercase-hex") then
-        copyText = hex:lower()
+      -- The card marks what is copied, and Tab changes it: what it marked is
+      -- what goes on the clipboard. An older huepick does not say.
+      local copyText = textFor(hex)
+      local info = noctalia.json.decode(result.stdout or "")
+      local marked = type(info) == "table" and info.copy
+      if type(marked) == "table" and type(marked.value) == "string" then
+        copyText = marked.value
+        if marked.format == "hex" and noctalia.getConfig("lowercase-hex") then
+          copyText = copyText:lower()
+        end
       end
       noctalia.copyToClipboard(copyText, "text/plain;charset=utf-8")
       onResult(hex, copyText)
@@ -166,14 +184,7 @@ function picker.runPicker(onResult)
         return
       end
 
-      local copyText = color
-      if COLORSPACE == "rgb" then
-        copyText = color_utils.formatRgb(color, 1)
-      elseif COLORSPACE == "hsl" then
-        copyText = color_utils.formatHsl(color, 1)
-      elseif noctalia.getConfig("lowercase-hex") then
-        copyText = color:lower()
-      end
+      local copyText = textFor(color)
 
       noctalia.copyToClipboard(copyText, "text/plain;charset=utf-8")
       onResult(color, copyText)
@@ -238,14 +249,7 @@ tail -c +$(( hlen + (py * w + px) * 3 + 1 )) "$f" | head -c 3 | od -An -tu1
           tonumber(b) :: number
         )
 
-        local copyText = hex
-        if COLORSPACE == "rgb" then
-          copyText = color_utils.formatRgb(hex, 1)
-        elseif COLORSPACE == "hsl" then
-          copyText = color_utils.formatHsl(hex, 1)
-        elseif noctalia.getConfig("lowercase-hex") then
-          copyText = hex:lower()
-        end
+        local copyText = textFor(hex)
 
         noctalia.copyToClipboard(copyText, "text/plain;charset=utf-8")
         onResult(hex, copyText)

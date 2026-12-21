@@ -3,8 +3,8 @@
 [[plugin]]
 id = "68656c6c/huepick"
 name = "Huepick"
-version = "0.1.0"
-updated_at = 1797782400
+version = "0.2.0"
+updated_at = 1797811200
 added_at = 1797782400
 author = "68656c6c"
 license = "MIT"

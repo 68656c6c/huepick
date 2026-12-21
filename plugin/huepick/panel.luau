@@ -363,6 +363,59 @@ colorspaces = {
       end
     end,
   },
+  oklch = {
+    submit = function(text: string)
+      local hex_val, alpha_val = color.parseOklchText(text:match("%((.-)%)") or text)
+      if hex_val then
+        setSelected(hex_val, alpha_val or 1)
+        render()
+      end
+    end,
+    submitParts = function(part, newValue)
+      local current = getSelectedColor()
+      local num = tonumber(newValue)
+      if not current or not num or num < 0 then
+        return
+      end
+      local l, c, h = color.hexToOklch(current)
+      if part == "L" then
+        l = math.min(num, 1)
+      elseif part == "C" then
+        c = math.min(num, 0.5)
+      elseif part == "H" then
+        h = math.min(num, 360)
+      end
+      setSelected(color.oklchToHex(l, c, h), getSelectedOpacity())
+    end,
+    copy = function()
+      processCopy(color.formatOklch)
+    end,
+    render = function(current, opacity, keySuffix, isPrimary)
+      if isPrimary then
+        local l, c, h = color.oklchParts(current)
+        local a = tostring(math.floor(opacity * 100 + 0.5)) .. "%"
+        local inputs = {
+          renderParamPart("L", l, "L-ok-" .. keySuffix, "onSubmitOklchL"),
+          renderParamPart("C", c, "C-ok-" .. keySuffix, "onSubmitOklchC"),
+          renderParamPart("H", h, "H-ok-" .. keySuffix, "onSubmitOklchH"),
+          renderParamPart("A", a, "A-oklch-" .. keySuffix, "onOpacityInputSubmit", 1.25),
+        }
+
+        return ui.row({ gap = 8, align = "center" }, {
+          previewSwatch(current, opacity),
+          buildColorspaceRow(inputs, "onCopyOklch", true),
+        })
+      else
+        return renderColorspaceColumn(
+          "OKLCH",
+          color.formatOklch(current, opacity),
+          "onSubmitOklch",
+          "onCopyOklch",
+          keySuffix
+        )
+      end
+    end,
+  },
 }
 
 --==============================================
@@ -377,6 +430,10 @@ function onSubmitRgb(text: string)
 end
 function onSubmitHsl(text: string)
   colorspaces.hsl.submit(text)
+end
+
+function onSubmitOklch(text: string)
+  colorspaces.oklch.submit(text)
 end
 
 function onSubmitRgbR(val)
@@ -399,6 +456,16 @@ function onSubmitHslL(val)
   colorspaces.hsl.submitParts("L", val)
 end
 
+function onSubmitOklchL(val)
+  colorspaces.oklch.submitParts("L", val)
+end
+function onSubmitOklchC(val)
+  colorspaces.oklch.submitParts("C", val)
+end
+function onSubmitOklchH(val)
+  colorspaces.oklch.submitParts("H", val)
+end
+
 function onCopyHex()
   colorspaces.hex.copy()
 end
@@ -407,6 +474,9 @@ function onCopyRgb()
 end
 function onCopyHsl()
   colorspaces.hsl.copy()
+end
+function onCopyOklch()
+  colorspaces.oklch.copy()
 end
 
 function onOpacityInputSubmit(opacityStr)
@@ -557,7 +627,7 @@ function render()
   local primaryObj = colorspaces[primaryKey] or colorspaces.hex
 
   local secondaryKeys = {}
-  for _, k in ipairs({ "hex", "rgb", "hsl" }) do
+  for _, k in ipairs({ "hex", "rgb", "hsl", "oklch" }) do
     if k ~= primaryKey then
       table.insert(secondaryKeys, k)
     end
@@ -589,6 +659,7 @@ function render()
       colorspaces[secondaryKeys[1]].render(current, opacity, keySuffix, false),
       colorspaces[secondaryKeys[2]].render(current, opacity, keySuffix, false),
     }),
+    colorspaces[secondaryKeys[3]].render(current, opacity, keySuffix, false),
   }))
 end
 

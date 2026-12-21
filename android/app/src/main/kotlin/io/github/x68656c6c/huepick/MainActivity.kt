@@ -25,7 +25,8 @@ import java.util.concurrent.Executors
 
 /**
  * The one screen. A picture comes in by being chosen, taken or shared; the
- * `PickerView` picks from it; what is picked is copied and kept in the history.
+ * `PickerView` picks from it; "Copy" copies what is picked and keeps it in
+ * the history.
  */
 class MainActivity : Activity() {
     private lateinit var palette: Palette
@@ -37,6 +38,14 @@ class MainActivity : Activity() {
     private lateinit var bottomBar: LinearLayout
     private lateinit var formatChip: TextView
     private lateinit var areaChip: TextView
+    internal lateinit var copyButton: TextView
+    internal lateinit var viewChip: TextView
+
+    /** Which kind of colour vision the picture is shown through: an index into `VIEWS`. */
+    private var view = 0
+
+    /** The pick that is up has been copied, and so is in the history already. */
+    private var copied = false
     private lateinit var chooseButton: TextView
     private lateinit var shootButton: TextView
 
@@ -79,8 +88,14 @@ class MainActivity : Activity() {
         picker = PickerView(this, palette, dark)
         picker.copy = copyFormat
         picker.areaMode = prefs.getBoolean("area", false)
-        picker.onPick = ::picked
-        picker.onCardChange = ::watchBack
+        picker.onPick = {
+            copied = false
+            showChips()
+        }
+        picker.onCardChange = {
+            showChips()
+            watchBack()
+        }
         root.addView(picker, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         hint = label(WELCOME, 16f, palette.onSurfaceVariant).apply {
@@ -90,7 +105,7 @@ class MainActivity : Activity() {
         root.addView(hint, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
 
         topBar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val historyButton = pill("History", palette)
+        val historyButton = pill("history", palette)
         historyButton.setOnClickListener { panel.open() }
         topBar.addView(historyButton)
         topBar.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
@@ -108,14 +123,25 @@ class MainActivity : Activity() {
             picker.copy = copyFormat
             showChips()
         }
-        topBar.addView(formatChip)
+        topBar.addView(formatChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dpi(8f) })
+        copyButton = pill("copy", palette, filled = true)
+        copyButton.setOnClickListener { copyPick() }
+        topBar.addView(copyButton)
         root.addView(topBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
         bottomBar = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        chooseButton = pill("Choose a picture", palette, filled = true)
+        chooseButton = pill("choose a picture", palette, filled = true)
         chooseButton.setOnClickListener { choose() }
-        shootButton = pill("Take a picture", palette)
+        // short: three buttons share the width of a phone here
+        shootButton = pill("camera", palette)
+        shootButton.contentDescription = "Take a picture"
         shootButton.setOnClickListener { shoot() }
+        viewChip = pill("", palette)
+        viewChip.setOnClickListener {
+            view = (view + 1) % VIEWS.size
+            showChips()
+            look()
+        }
         root.addView(bottomBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
         panel = HistoryPanel(this, history, palette, ::describe, ::copy)
@@ -150,13 +176,15 @@ class MainActivity : Activity() {
      */
     private fun arrange() {
         val sideways = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        for (b in listOf(chooseButton, shootButton)) (b.parent as? LinearLayout)?.removeView(b)
+        for (b in listOf(viewChip, chooseButton, shootButton)) (b.parent as? LinearLayout)?.removeView(b)
         val gap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dpi(8f) } }
         if (sideways) {
             topBar.addView(chooseButton, 1, gap())
             topBar.addView(shootButton, 2, gap())
+            topBar.addView(viewChip, 3, gap())
         } else {
-            bottomBar.addView(chooseButton)
+            bottomBar.addView(viewChip)
+            bottomBar.addView(chooseButton, gap())
             bottomBar.addView(shootButton, gap())
         }
         bottomBar.show(!sideways)
@@ -178,11 +206,41 @@ class MainActivity : Activity() {
     private fun showChips() {
         val name = FORMATS[copyFormat]
         formatChip.text = name
-        formatChip.contentDescription = "Copies $name. Tap for the next format."
-        areaChip.text = if (picker.areaMode) "Area: on" else "Area: off"
+        formatChip.contentDescription = "Copies ${name.uppercase()}. Tap for the next format."
+        areaChip.text = if (picker.areaMode) "area: on" else "area: off"
         areaChip.contentDescription = if (picker.areaMode) "A drag marks an area. Tap to pick single pixels." else "A touch picks one pixel. Tap to mark areas by dragging."
         areaChip.background = pill("", palette, filled = picker.areaMode).background
         areaChip.setTextColor(if (picker.areaMode) palette.onPrimary else palette.onSurface)
+        val ready = picker.pick != null
+        copyButton.alpha = if (ready) 1f else 0.4f
+        copyButton.contentDescription = if (ready) "Copy the picked colour as ${name.uppercase()}, and keep it in the history" else "Copy. Pick a colour first."
+        viewChip.text = "view: ${VIEWS[view]}"
+        viewChip.contentDescription = "The picture is shown ${VIEW_SAID[view]}. Tap for the next kind of colour vision."
+        viewChip.background = pill("", palette, filled = view != 0).background
+        viewChip.setTextColor(if (view != 0) palette.onPrimary else palette.onSurface)
+    }
+
+    /**
+     * Shows the picture through the kind of colour vision that is chosen.
+     * The whole picture is worked out once, off the main thread; until it is
+     * ready the picture itself is shown. Picking reads the picture itself.
+     */
+    private fun look() {
+        picker.setView(null)
+        val (src, want) = (picker.pictureBitmap ?: return) to view
+        if (want == 0) return
+        io.execute {
+            val out = try {
+                Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888).takeIf { Native.filtered(src, it, want) }
+            } catch (_: OutOfMemoryError) {
+                null
+            }
+            runOnUiThread {
+                // the picture or the choice may have changed while this one was made
+                if (out != null && !isDestroyed && picker.pictureBitmap === src && view == want) picker.setView(out) else out?.recycle()
+                if (out == null) say("this picture is too large to show that way")
+            }
+        }
     }
 
     // ---- a picture comes in
@@ -212,7 +270,7 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             startActivityForResult(pick, CHOOSE)
         } catch (_: ActivityNotFoundException) {
-            say("No app on this phone offers pictures to choose from")
+            say("no app on this phone offers pictures to choose from")
         }
     }
 
@@ -227,7 +285,7 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             startActivityForResult(capture, SHOOT)
         } catch (_: ActivityNotFoundException) {
-            say("No camera app was found")
+            say("no camera app was found")
         }
     }
 
@@ -246,7 +304,7 @@ class MainActivity : Activity() {
             say(UNREADABLE)
             return
         }
-        if (!picker.hasPicture) hint.text = "Opening…"
+        if (!picker.hasPicture) hint.text = "opening…"
         io.execute {
             val bitmap = if (Picture.keep(contentResolver, uri, incoming)) Picture.open(incoming) else null
             if (bitmap != null) {
@@ -268,7 +326,7 @@ class MainActivity : Activity() {
 
     private fun restore() {
         if (!current.exists()) return
-        hint.text = "Opening…"
+        hint.text = "opening…"
         io.execute {
             val bitmap = Picture.open(current)
             runOnUiThread { shown(bitmap, complain = false) }
@@ -279,6 +337,9 @@ class MainActivity : Activity() {
         if (isDestroyed) return
         if (bitmap != null) {
             picker.setPicture(bitmap)
+            copied = false
+            showChips()
+            look()
             panel.close()
         } else if (complain) {
             say(UNREADABLE)
@@ -291,8 +352,11 @@ class MainActivity : Activity() {
 
     private fun describe(rgb: Int): Described? = described.getOrPut(rgb and 0xffffff) { Described.parse(Native.describe(rgb)) }
 
-    private fun picked(rgb: Int, area: Boolean) {
-        history.add(Pick(rgb, System.currentTimeMillis(), area))
+    /** Copies what is picked, in the chosen format. The history keeps what was copied, once. */
+    private fun copyPick() {
+        val (rgb, area) = picker.pick ?: return say("touch the picture to pick a colour first")
+        if (!copied) history.add(Pick(rgb, System.currentTimeMillis(), area))
+        copied = true
         val d = describe(rgb) ?: return
         val value = d.formats[copyFormat].second
         copy(value)
@@ -302,7 +366,7 @@ class MainActivity : Activity() {
     private fun copy(value: String) {
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("colour", value))
         // from Android 13 the system shows what was copied itself
-        if (Build.VERSION.SDK_INT < 33) say("Copied $value")
+        if (Build.VERSION.SDK_INT < 33) say("copied $value")
     }
 
     private fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
@@ -342,10 +406,18 @@ class MainActivity : Activity() {
     companion object {
         private const val CHOOSE = 1
         private const val SHOOT = 2
-        private const val WELCOME = "Choose a picture or take one, or share one to huepick from another app. Then touch it to pick a colour."
-        private const val UNREADABLE = "That picture could not be opened"
+        private const val WELCOME = "choose a picture or take one, or share one to huepick from another app. then touch it to pick a colour, and \"copy\" to copy it."
 
-        /** The core's copy formats, in its order, as the chip names them. */
-        private val FORMATS = listOf("HEX", "RGB", "HSL", "OKLCH")
+        /** The kinds of colour vision the picture can be shown through, in the bridge's order. */
+        private val VIEWS = listOf("normal", "protan", "deutan", "tritan", "grey")
+        private val VIEW_SAID = listOf("as it is", "as protan eyes see it", "as deutan eyes see it", "as tritan eyes see it", "without colour")
+        private const val UNREADABLE = "that picture could not be opened"
+
+        /**
+         * The core's copy formats, in its order, as the chip names them. The
+         * app's own words are all in small letters, as the owner prefers; the
+         * card is the desktop's and a colour's name and codes are its own.
+         */
+        private val FORMATS = listOf("hex", "rgb", "hsl", "oklch")
     }
 }

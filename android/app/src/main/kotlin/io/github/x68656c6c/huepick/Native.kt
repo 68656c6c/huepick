@@ -20,6 +20,13 @@ object Native {
      */
     external fun card(picture: Bitmap, out: Bitmap, cx: Float, cy: Float, ax: Float, ay: Float, area: Boolean, u: Float, copy: Int, dark: Boolean): IntArray?
 
+    /**
+     * Writes `picture` into `out`, which must be its size and `ARGB_8888`, as
+     * a kind of colour vision sees it: 0 as it is, then protan, deutan,
+     * tritan and greyscale. False when it could not.
+     */
+    external fun filtered(picture: Bitmap, out: Bitmap, view: Int): Boolean
+
     /** Width and height `out` needs at `u`, and the shadow margin inside it. */
     external fun cardExtent(u: Float): IntArray?
 

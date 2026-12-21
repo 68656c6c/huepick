@@ -65,7 +65,7 @@ class HistoryPanel(
         addView(panel, LayoutParams(width, LayoutParams.MATCH_PARENT, Gravity.START))
 
         listPage.orientation = LinearLayout.VERTICAL
-        empty = context.label("Nothing picked yet. Colours you pick are kept here.", 15f, palette.onSurfaceVariant)
+        empty = context.label("nothing copied yet. colours you copy are kept here.", 15f, palette.onSurfaceVariant)
         list.adapter = rows
         list.divider = null
         list.setOnItemClickListener { _, _, i, _ -> open(picks[i]) }
@@ -128,8 +128,8 @@ class HistoryPanel(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(pad, context.dpi(8f), context.dpi(8f), context.dpi(8f))
         }
-        head.addView(context.label("History", 20f, palette.onSurface, bold = true), LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        val clear = context.pill("Clear", palette).apply { contentDescription = "Clear history" }
+        head.addView(context.label("history", 20f, palette.onSurface, bold = true), LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        val clear = context.pill("clear", palette).apply { contentDescription = "Clear history" }
         clear.setOnClickListener { confirmClear() }
         head.addView(clear)
         listPage.addView(head)
@@ -153,12 +153,12 @@ class HistoryPanel(
     private fun confirmClear() {
         if (picks.isEmpty()) return
         AlertDialog.Builder(context)
-            .setMessage("Remove all ${picks.size} colours from the history?")
-            .setPositiveButton("Clear") { _, _ ->
+            .setMessage("remove all ${picks.size} colours from the history?")
+            .setPositiveButton("clear") { _, _ ->
                 history.clear()
                 reload()
             }
-            .setNegativeButton("Keep", null)
+            .setNegativeButton("keep", null)
             .show()
     }
 
@@ -191,14 +191,14 @@ class HistoryPanel(
             orientation = LinearLayout.VERTICAL
             setPadding(pad, context.dpi(8f), pad, pad)
         }
-        val back = context.pill("‹ History", palette).apply { contentDescription = "Back to the history" }
+        val back = context.pill("‹ history", palette).apply { contentDescription = "Back to the history" }
         back.setOnClickListener { showList() }
         page.addView(back, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
 
         val sw = View(context).apply { background = context.swatch(p.rgb, palette, 12f) }
         page.addView(sw, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, context.dpi(96f)).apply { topMargin = context.dpi(12f) })
         page.addView(context.label(d.name, 22f, palette.onSurface, bold = true).apply { setPadding(0, context.dpi(12f), 0, 0) })
-        val what = d.description.replaceFirstChar { it.uppercase() } + if (p.area) " · average of an area" else ""
+        val what = d.description + if (p.area) " · average of an area" else ""
         page.addView(context.label(what, 14f, palette.onSurfaceVariant))
 
         for ((name, value) in d.formats) {
@@ -207,16 +207,16 @@ class HistoryPanel(
                 setPadding(0, context.dpi(6f), 0, context.dpi(6f))
             }
             val text = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-            text.addView(context.label(name.uppercase(), 12f, palette.onSurfaceVariant))
+            text.addView(context.label(name.lowercase(), 12f, palette.onSurfaceVariant))
             text.addView(context.label(value, 16f, palette.onSurface).apply { setTextIsSelectable(true) })
             line.addView(text, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            val button = context.pill("Copy", palette).apply { contentDescription = "Copy $name, $value" }
+            val button = context.pill("copy", palette).apply { contentDescription = "Copy $name, $value" }
             button.setOnClickListener { copy(value) }
             line.addView(button)
             page.addView(line)
         }
 
-        page.addView(context.label("How it looks", 14f, palette.primary, bold = true).apply { setPadding(0, context.dpi(16f), 0, context.dpi(4f)) })
+        page.addView(context.label("how it looks", 14f, palette.primary, bold = true).apply { setPadding(0, context.dpi(16f), 0, context.dpi(4f)) })
         for (v in d.visions) {
             val seen = v.hex.removePrefix("#").toIntOrNull(16) ?: continue
             val line = LinearLayout(context).apply {
@@ -227,12 +227,12 @@ class HistoryPanel(
                 setOnClickListener { copy(v.hex) }
             }
             line.addView(View(context).apply { background = context.swatch(seen, palette, 6f) }, LinearLayout.LayoutParams(context.dpi(28f), context.dpi(28f)))
-            line.addView(context.label(v.label, 14f, palette.onSurfaceVariant).apply { setPadding(context.dpi(12f), 0, 0, 0) }, LinearLayout.LayoutParams(context.dpi(92f), LayoutParams.WRAP_CONTENT))
+            line.addView(context.label(v.label.lowercase(), 14f, palette.onSurfaceVariant).apply { setPadding(context.dpi(12f), 0, 0, 0) }, LinearLayout.LayoutParams(context.dpi(92f), LayoutParams.WRAP_CONTENT))
             line.addView(context.label("${v.name} · ${v.hex}", 14f, palette.onSurface), LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             page.addView(line)
         }
 
-        val remove = context.pill("Remove from history", palette)
+        val remove = context.pill("remove from history", palette)
         remove.setOnClickListener {
             history.remove(p)
             showList()

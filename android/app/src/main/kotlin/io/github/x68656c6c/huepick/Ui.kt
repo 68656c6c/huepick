@@ -48,6 +48,7 @@ fun Context.pill(text: String, p: Palette, filled: Boolean = false): TextView = 
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
     typeface = Typeface.DEFAULT_BOLD
     gravity = Gravity.CENTER
+    maxLines = 1
     setTextColor(if (filled) p.onPrimary else p.onSurface)
     setPadding(dpi(16f), 0, dpi(16f), 0)
     minHeight = dpi(48f)

@@ -30,8 +30,29 @@ import kotlin.math.pow
  */
 @SuppressLint("ViewConstructor")
 class PickerView(context: Context, private var palette: Palette, private var dark: Boolean) : View(context) {
-    /** Called with 0xRRGGBB and whether it is the average of an area. */
-    var onPick: ((rgb: Int, area: Boolean) -> Unit)? = null
+    /** Called when something was picked: `pick` has it. Nothing is copied by picking. */
+    var onPick: (() -> Unit)? = null
+
+    /** What was last picked and is still up: 0xRRGGBB, and whether it is the average of an area. */
+    var pick: Pair<Int, Boolean>? = null
+        private set
+
+    /** The picture that is picked from. */
+    val pictureBitmap get() = picture
+
+    /** The card is on the screen: there is something to show, and no drag that it would be in the way of. */
+    val cardVisible get() = info != null && !dragging
+
+    /** The picture as drawn, when that is not the picture itself: through a kind of colour vision. */
+    private var view: Bitmap? = null
+
+    /** What is on the screen for the picture. */
+    val shownBitmap get() = view ?: picture
+
+    /** A finger or pen is down and has moved: the card keeps out of the way until it lifts. */
+    private var dragging = false
+    private var downX = 0f
+    private var downY = 0f
 
     /** Called when a card comes up or goes away, for the back gesture. */
     var onCardChange: (() -> Unit)? = null
@@ -117,7 +138,22 @@ class PickerView(context: Context, private var palette: Palette, private var dar
         contentDescription = "Picture. Touch it to pick a colour."
     }
 
+    /**
+     * Shows `b` in the picture's place: the same picture as a kind of colour
+     * vision sees it, or null for the picture itself. Colours are still
+     * picked from the picture. The view that was shown is let go of.
+     */
+    fun setView(b: Bitmap?) {
+        if (b === view) return
+        view?.recycle()
+        view = b?.takeIf { it.width == picture?.width && it.height == picture?.height }
+        if (view == null) b?.recycle()
+        invalidate()
+    }
+
     fun setPicture(b: Bitmap?) {
+        setView(null)
+        pick = null
         picture = b
         viewport = b?.let { Viewport(it.width, it.height).apply { resize(width, height) } }
         live = null
@@ -137,6 +173,7 @@ class PickerView(context: Context, private var palette: Palette, private var dar
     fun dismissCard(): Boolean {
         if (pinned == null) return false
         pinned = null
+        pick = null
         refresh()
         onCardChange?.invoke()
         return true
@@ -217,12 +254,12 @@ class PickerView(context: Context, private var palette: Palette, private var dar
         matrix.postTranslate(v.offsetX, v.offsetY)
         // close in, pixels are shown as the squares they are
         bitmapPaint.isFilterBitmap = v.scale < 2f
-        canvas.drawBitmap(b, matrix, bitmapPaint)
+        canvas.drawBitmap(view ?: b, matrix, bitmapPaint)
 
         val i = info ?: return
         val s = live ?: pinned ?: return
         drawMarks(canvas, v, i, s)
-        drawCard(canvas, v, i, s)
+        if (cardVisible) drawCard(canvas, v, i, s)
     }
 
     /** The desktop's marks: a box with bracket corners around the sample, and a crosshair broken around it. */
@@ -301,13 +338,6 @@ class PickerView(context: Context, private var palette: Palette, private var dar
         }
         cardSrc.set(0, 0, cw, ch)
         cardDst.set(x, y, x + cw, y + ch)
-        // An area being marked can be larger than the room beside the card.
-        // While the drag goes on the card lets it show through; once it is
-        // picked the card is what matters.
-        val (l, t) = v.toScreen(i[1].toFloat(), i[2].toFloat())
-        val (r, b) = v.toScreen((i[1] + i[3]).toFloat(), (i[2] + i[4]).toFloat())
-        val over = live?.area == true && l < x + cw - margin && r > x + margin && t < y + ch - margin && b > y + margin
-        cardPaint.alpha = if (over) 80 else 255
         canvas.drawBitmap(c, cardSrc, cardDst, cardPaint)
     }
 
@@ -368,6 +398,9 @@ class PickerView(context: Context, private var palette: Palette, private var dar
             MotionEvent.ACTION_DOWN -> {
                 settled = null
                 transforming = false
+                dragging = false
+                downX = e.x
+                downY = e.y
                 gesture.down(tool(e), e.x, e.y)
                 if (penButton(e)) gesture.cancel()
                 follow()
@@ -383,6 +416,8 @@ class PickerView(context: Context, private var palette: Palette, private var dar
                 if (transforming) {
                     transform(e)
                 } else {
+                    // a drag has the whole picture to itself: the card is back when it ends
+                    if (hypot(e.x - downX, e.y - downY) > slop) dragging = true
                     if (penButton(e)) gesture.cancel() else gesture.move(e.x, e.y)
                     follow()
                 }
@@ -392,6 +427,7 @@ class PickerView(context: Context, private var palette: Palette, private var dar
                 val picked = if (transforming) Aim.None else gesture.up()
                 if (transforming) gesture.up()
                 transforming = false
+                dragging = false
                 live = null
                 val s = sel(picked)
                 if (s != null) {
@@ -399,7 +435,8 @@ class PickerView(context: Context, private var palette: Palette, private var dar
                     settled = e.x to e.y
                     pinned = s
                     refresh()
-                    info?.let { onPick?.invoke(it[0], it[3] > 1 || it[4] > 1) }
+                    pick = info?.let { it[0] to (it[3] > 1 || it[4] > 1) }
+                    onPick?.invoke()
                     performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                     onCardChange?.invoke()
                 } else {
@@ -410,6 +447,7 @@ class PickerView(context: Context, private var palette: Palette, private var dar
                 gesture.cancel()
                 gesture.up()
                 transforming = false
+                dragging = false
                 follow()
             }
         }

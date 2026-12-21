@@ -82,6 +82,36 @@ impl Picker {
 }
 
 /// The largest card there is at `u`: one with all three area rows.
+/// The kinds of colour vision a picture can be looked at through, in the
+/// order the app cycles them: as it is, then the four of the card's rows.
+pub const VIEWS: [Vision; 5] = [Vision::Normal, Vision::Protan, Vision::Deutan, Vision::Tritan, Vision::Achroma];
+
+/// Writes `picture` into `out` as `view` of `VIEWS` sees it, as the desktop
+/// shows a whole screen. False, with `out` untouched, when the two are not
+/// the same size or there is no such view.
+pub fn filtered(picture: PixmapRef, out: &mut PixmapMut, view: usize) -> bool {
+    let Some(&vision) = VIEWS.get(view) else { return false };
+    if (picture.width(), picture.height()) != (out.width(), out.height()) {
+        return false;
+    }
+    let (from, to) = (picture.data(), out.data_mut());
+    if vision == Vision::Normal {
+        to.copy_from_slice(from);
+        return true;
+    }
+    let f = colour::FrameFilter::new(vision, SEVERITY);
+    // neighbours are often one colour: work each out once
+    let mut last = ([0, 0, 0], f.apply([0, 0, 0]));
+    for (d, s) in to.chunks_exact_mut(4).zip(from.chunks_exact(4)) {
+        let c = [s[0], s[1], s[2]];
+        if c != last.0 {
+            last = (c, f.apply(c));
+        }
+        d.copy_from_slice(&[last.1[0], last.1[1], last.1[2], s[3]]);
+    }
+    true
+}
+
 pub fn card_extent(u: f32) -> (u32, u32) {
     render::card_extent(3, u)
 }
@@ -145,6 +175,29 @@ mod tests {
         assert!((1..=3).contains(&r[7]));
         assert_eq!(r.len(), 8 + 2 * r[7] as usize);
         assert_eq!((r[5] as u32, r[6] as u32), render::card_extent(r[7] as usize, 1.0));
+    }
+
+    #[test]
+    fn a_picture_is_shown_as_each_kind_of_vision_sees_it() {
+        let shot = test_shot(64, 48);
+        let mut out = Pixmap::new(64, 48).unwrap();
+        // as it is: the same picture
+        assert!(filtered(shot.as_ref(), &mut out.as_mut(), 0));
+        assert_eq!(out.data(), shot.data());
+        // each other view is the desktop's own filter of the whole picture
+        for (i, v) in VIEWS.iter().enumerate().skip(1) {
+            assert!(filtered(shot.as_ref(), &mut out.as_mut(), i));
+            assert_eq!(out.data(), render::filter_frame(&shot, *v, 1.0).data(), "{v:?}");
+            assert_ne!(out.data(), shot.data(), "{v:?}");
+        }
+        // the last is no colour at all
+        assert!(out.pixels().iter().all(|p| p.red() == p.green() && p.green() == p.blue()));
+        // what cannot be done leaves the picture it was given alone
+        let before = out.data().to_vec();
+        assert!(!filtered(shot.as_ref(), &mut out.as_mut(), 5));
+        let mut small = Pixmap::new(10, 10).unwrap();
+        assert!(!filtered(shot.as_ref(), &mut small.as_mut(), 1));
+        assert_eq!(out.data(), before);
     }
 
     #[test]

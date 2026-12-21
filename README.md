@@ -55,6 +55,8 @@ gh attestation verify huepick-<version>-x86_64-windows.exe --repo 68656c6c/huepi
 
 ## Android
 
+![The app picking a pixel, picking an area, and a colour in its history](docs/android.png)
+
 A phone may not look at another app's screen, so the app picks from a picture:
 one you choose, one you take, or one you share to huepick from another app.
 Touch the picture for a pixel; slide to aim and lift to pick. With "Area" on, a

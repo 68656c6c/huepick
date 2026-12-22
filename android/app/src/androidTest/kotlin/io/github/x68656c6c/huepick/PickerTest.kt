@@ -373,6 +373,20 @@ class PickerTest {
     private fun stripClear(a: MainActivity, y: Float) = a.strip.visibility == android.view.View.VISIBLE && (y < a.strip.top || y > a.strip.bottom)
 
     @Test
+    fun theCardMarksTheFormatThatIsChosen() {
+        tap(finger, at(100f, 100f))
+        on { it.strip.performClick() }
+        fun drawn() = on { a -> a.picker.cardBitmap!!.let { b -> IntArray(b.width * b.height).also { px -> b.getPixels(px, 0, b.width, 0, 0, b.width, b.height) }.toList() } }
+        val seen = ArrayList<List<Int>>()
+        for (name in listOf("hex", "rgb", "hsl", "oklch")) {
+            seen += drawn()
+            assertTrue(on { a -> pressText(a.findViewById(android.R.id.content), name) })
+        }
+        assertEquals("each format is marked in its own way", 4, seen.toSet().size)
+        assertEquals("and around again to the first", seen[0], drawn())
+    }
+
+    @Test
     fun aTapOnTheCardFoldsItAndPicksNothing() {
         tap(finger, at(100f, 100f))
         on { it.strip.performClick() }

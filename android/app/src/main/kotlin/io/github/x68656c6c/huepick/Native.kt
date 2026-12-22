@@ -18,10 +18,11 @@ object Native {
      * be `ARGB_8888`. Returns: colour, the sampled x, y, width and height,
      * the card's width and height in `out`, the number of area rows, then a
      * colour and its share in thousandths for each. Empty when it could not.
-     * The card is drawn for `view`, as `filtered` counts them; the colour is
+     * The card marks the format `copy`, an index into the core's four, and is
+     * drawn for `view`, as `filtered` counts them; the colour is
      * the picture's own whichever it is.
      */
-    external fun card(picture: Bitmap, out: Bitmap, cx: Float, cy: Float, ax: Float, ay: Float, area: Boolean, u: Float, view: Int, dark: Boolean): IntArray?
+    external fun card(picture: Bitmap, out: Bitmap, cx: Float, cy: Float, ax: Float, ay: Float, area: Boolean, u: Float, copy: Int, view: Int, dark: Boolean): IntArray?
 
     /**
      * Writes `picture` into `out`, which must be its size and `ARGB_8888`, as

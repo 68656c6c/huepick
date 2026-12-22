@@ -73,7 +73,7 @@ pub struct Args {
 
 impl Args {
     pub fn options(&self) -> render::Options {
-        render::Options { list: self.list, severity: self.severity, vision: self.vision, radius_scale: self.radius_scale, copy: self.copy, mark_copy: true, keys: false, keys_hover: false }
+        render::Options { list: self.list, severity: self.severity, vision: self.vision, radius_scale: self.radius_scale, copy: self.copy, copy_word: true, keys: false, keys_hover: false }
     }
 }
 

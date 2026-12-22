@@ -91,6 +91,7 @@ class MainActivity : Activity() {
     private fun build() {
         val root = FrameLayout(this)
         picker = PickerView(this, palette, dark)
+        picker.copy = copyFormat
         picker.areaMode = prefs.getBoolean("area", false)
         picker.onPick = {
             copied = false
@@ -131,6 +132,7 @@ class MainActivity : Activity() {
         formatChip.setOnClickListener {
             copyFormat = (copyFormat + 1) % Described.FORMATS
             prefs.edit().putInt("copy", copyFormat).apply()
+            picker.copy = copyFormat
             showChips()
         }
         topBar.addView(formatChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dpi(8f) })

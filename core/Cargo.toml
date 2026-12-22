@@ -1,6 +1,6 @@
 [package]
 name = "huepick-core"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2024"
 license = "MIT"
 description = "Colour names, colour-blind simulation and the card huepick draws, without a display"

@@ -56,11 +56,13 @@ const ID_COMPANION: usize = 2;
 const ID_STARTUP: usize = 3;
 const ID_QUIT: usize = 4;
 const ID_KEYS: usize = 5;
+const ID_WINDOW: usize = 6;
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 enum Outcome {
     Picked(String),
+    PickFailed(String),
     Failed(String),
 }
 
@@ -93,15 +95,11 @@ pub fn run(args: &Args) -> Result<(), String> {
     if hwnd.is_null() {
         return Err("cannot create the tray window".into());
     }
-    let mut forward: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(i) = forward.iter().position(|a| a == "tray") {
-        forward.remove(i);
-    }
     let tray = Box::new(Tray {
         hwnd,
         icon: make_icon(),
         list: args.list,
-        forward,
+        forward: crate::forwarded("tray"),
         taskbar_created: unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) },
         picking: false,
     });
@@ -117,6 +115,10 @@ pub fn run(args: &Args) -> Result<(), String> {
     }
     let ptr = Box::into_raw(tray);
     *TRAY.lock().unwrap() = Some(ptr as usize);
+    // a double click wants to see something; the start with Windows says "tray"
+    if args.positional.is_empty() {
+        unsafe { (*ptr).window() };
+    }
 
     unsafe {
         let mut msg: MSG = zeroed();
@@ -153,14 +155,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_TRAY => {
             match (lp & 0xffff) as u32 {
-                NIN_SELECT | NIN_KEYSELECT => tray.pick(),
+                NIN_SELECT | NIN_KEYSELECT => tray.window(),
                 WM_CONTEXTMENU => tray.menu(),
                 _ => {}
             }
             0
         }
         WM_AGAIN => {
-            tray.balloon("huepick is already running", &format!("{} picks a colour, {} toggles the companion", PICK_KEY.1, COMPANION_KEY.1), false);
+            tray.window();
             0
         }
         WM_DONE => {
@@ -171,10 +173,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         tray.picking = false;
                         tray.picked(&hex);
                     }
-                    Outcome::Failed(e) => {
+                    Outcome::PickFailed(e) => {
                         tray.picking = false;
                         tray.balloon("huepick", &e, true);
                     }
+                    Outcome::Failed(e) => tray.balloon("huepick", &e, true),
                 }
             }
             0
@@ -254,8 +257,8 @@ impl Tray {
                 Ok(o) if o.status.success() => Outcome::Picked(String::from_utf8_lossy(&o.stdout).trim().to_string()),
                 // cancelled
                 Ok(o) if o.status.code() == Some(1) => Outcome::Picked(String::new()),
-                Ok(o) => Outcome::Failed(last_line(&o.stderr)),
-                Err(e) => Outcome::Failed(e.to_string()),
+                Ok(o) => Outcome::PickFailed(last_line(&o.stderr)),
+                Err(e) => Outcome::PickFailed(e.to_string()),
             };
             DONE.lock().unwrap().push(outcome);
             unsafe { PostMessageW(hwnd as HWND, WM_DONE, 0, 0) };
@@ -270,10 +273,19 @@ impl Tray {
         self.balloon(named.name, &text, false);
     }
 
-    fn companion(&mut self) {
-        let child = match self.spawn(&["companion"]) {
+    fn window(&self) {
+        self.show("window");
+    }
+
+    fn companion(&self) {
+        self.show("companion");
+    }
+
+    /// Starts another part of huepick, and says so when it fails.
+    fn show(&self, what: &'static str) {
+        let child = match self.spawn(&[what]) {
             Ok(c) => c,
-            Err(e) => return self.balloon("huepick", &format!("cannot start the companion: {e}"), true),
+            Err(e) => return self.balloon("huepick", &format!("cannot start the {what}: {e}"), true),
         };
         let hwnd = self.hwnd as usize;
         std::thread::spawn(move || {
@@ -291,6 +303,7 @@ impl Tray {
         let on_startup = reg_string(HKEY_CURRENT_USER, RUN_KEY, "huepick").is_some();
         let cmd = unsafe {
             let m = CreatePopupMenu();
+            AppendMenuW(m, MF_STRING, ID_WINDOW, wide("open huepick").as_ptr());
             AppendMenuW(m, MF_STRING, ID_PICK, wide(&format!("pick a colour\t{}", PICK_KEY.1)).as_ptr());
             let check = if companion::running() { MF_CHECKED } else { 0 };
             AppendMenuW(m, MF_STRING | check, ID_COMPANION, wide(&format!("companion\t{}", COMPANION_KEY.1)).as_ptr());
@@ -309,6 +322,7 @@ impl Tray {
             cmd as usize
         };
         match cmd {
+            ID_WINDOW => self.window(),
             ID_PICK => self.pick(),
             ID_COMPANION => self.companion(),
             ID_STARTUP => unsafe {
@@ -320,11 +334,7 @@ impl Tray {
                     RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), REG_SZ, v.as_ptr().cast(), (v.len() * 2) as u32);
                 }
             },
-            ID_KEYS => {
-                if let Ok(c) = self.spawn(&["keys"]) {
-                    std::thread::spawn(move || c.wait_with_output());
-                }
-            }
+            ID_KEYS => self.show("keys"),
             ID_QUIT => unsafe { PostQuitMessage(0) },
             _ => {}
         }
@@ -337,9 +347,7 @@ fn startup_command() -> Option<String> {
 }
 
 fn last_line(stderr: &[u8]) -> String {
-    let s = String::from_utf8_lossy(stderr);
-    let line = s.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("failed without a message");
-    line.trim_start_matches("huepick: ").to_string()
+    crate::last_line(&String::from_utf8_lossy(stderr)).to_string()
 }
 
 fn fill(dst: &mut [u16], s: &str) {
@@ -353,7 +361,7 @@ fn fill(dst: &mut [u16], s: &str) {
 
 /// Four colour quadrants in a circle, drawn here so the binary needs no
 /// resource file.
-fn make_icon() -> HICON {
+pub fn make_icon() -> HICON {
     const S: u32 = 32;
     let quads = [[0x3f, 0x7f, 0xd9], [0xe5, 0x4b, 0x4b], [0xf2, 0xc1, 0x4e], [0x4c, 0xaf, 0x50]];
     unsafe {

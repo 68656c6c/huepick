@@ -240,7 +240,9 @@ fn main() -> ExitCode {
             Ok(Some((c, format))) => {
                 panel::recent::picked(c);
                 if args.autocopy {
-                    platform::copy(&format.value(c));
+                    if let Err(e) = platform::copy(&format.value(c)) {
+                        eprintln!("huepick: {e}");
+                    }
                 }
                 if args.json {
                     println!("{}", colour::picked_json(c, args.list, args.severity, format));

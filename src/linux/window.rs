@@ -33,7 +33,7 @@ use smithay_client_toolkit::{
 
 use huepick_core::{
     Pixmap,
-    panel::{Action, Cursor, Key, Panel, SIZE, recent::Recent},
+    panel::{Action, Cursor, Key, Panel, SIZE, recent::{Recent, Watch}},
 };
 
 use super::clip;
@@ -74,6 +74,7 @@ struct App {
     held: Option<(KeyEvent, Instant)>,
     last_press: Option<(Instant, (f64, f64))>,
     panel: Panel,
+    recent: Watch,
     /// The window's logical size.
     size: (u32, u32),
     scale: i32,
@@ -126,6 +127,8 @@ fn show(args: &Args) -> Result<(), String> {
             .all(|name| l.iter().any(|g| g.interface == *name))
     });
     let (theme, fonts) = crate::theme_and_fonts(args);
+    let mut recent = Watch::default();
+    let kept: Recent = recent.changed().unwrap_or_default();
     let mut app = App {
         registry: RegistryState::new(&globals),
         compositor,
@@ -140,7 +143,8 @@ fn show(args: &Args) -> Result<(), String> {
         repeat: None,
         held: None,
         last_press: None,
-        panel: Panel::new(theme, fonts, args.options(), Recent::load()),
+        panel: Panel::new(theme, fonts, args.options(), kept),
+        recent,
         size,
         scale: 1,
         configured: false,
@@ -215,7 +219,7 @@ impl App {
         self.draw(qh);
     }
 
-    /// Looks whether the companion runs.
+    /// Looks whether the companion runs, and for a pick made with a keybind.
     fn look(&mut self) {
         self.looked = Instant::now();
         if let Some(Ok(Some(status))) = self.companion.as_mut().map(|c| c.try_wait()) {
@@ -225,6 +229,9 @@ impl App {
             }
         }
         self.panel.set_companion(self.can_follow.then(|| super::running("companion").is_some()));
+        if let Some(recent) = self.recent.changed() {
+            self.panel.adopt(recent);
+        }
     }
 
     fn spawn(&self, what: &[&str]) -> std::io::Result<Child> {
@@ -249,7 +256,7 @@ impl App {
 
     fn back(&mut self) {
         self.away = None;
-        self.panel.adopt(Recent::load());
+        self.look();
         self.window.wl_surface().set_input_region(None);
         self.redraw = true;
     }
@@ -258,7 +265,7 @@ impl App {
         for action in actions {
             match action {
                 Action::Copy(text) => {
-                    if let Err(e) = super::try_copy(&text) {
+                    if let Err(e) = super::copy(&text) {
                         self.panel.tell(&e);
                     }
                 }
@@ -462,10 +469,7 @@ impl SeatHandler for App {
 }
 
 impl KeyboardHandler for App {
-    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {
-        // a pick made with a keybind meanwhile
-        self.panel.adopt(Recent::load());
-    }
+    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {}
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {
         self.held = None;
     }

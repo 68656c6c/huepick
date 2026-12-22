@@ -31,15 +31,9 @@ pub fn find_font(family: &str, bold: bool) -> Option<PathBuf> {
     (!path.trim().is_empty()).then(|| PathBuf::from(path.trim()))
 }
 
-pub fn copy(text: &str) {
-    if let Err(e) = try_copy(text) {
-        eprintln!("huepick: {e}");
-    }
-}
-
 /// What is copied is there only as long as a program hands it out, so another
 /// huepick stays behind for that. Where that cannot be, wl-copy is tried.
-fn try_copy(text: &str) -> Result<(), String> {
+pub fn copy(text: &str) -> Result<(), String> {
     if let Ok(true) = leave_behind(text) {
         return Ok(());
     }

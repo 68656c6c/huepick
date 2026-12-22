@@ -377,6 +377,11 @@ impl Panel {
         found
     }
 
+    /// Whether there is nothing to press at (x, y), so that a drag there moves the window.
+    pub fn bare(&self, x: f32, y: f32) -> bool {
+        self.at(x, y).is_none()
+    }
+
     pub fn cursor(&self) -> Cursor {
         match self.drag.or(self.hover) {
             None => Cursor::Arrow,
@@ -813,6 +818,7 @@ mod tests {
     #[test]
     fn bare_ground_moves_the_window() {
         let mut p = panel();
+        assert!(p.bare(300.0, 30.0) && !p.bare(640.0, 30.0));
         assert_eq!(p.pressed(300.0, 30.0, false), [Action::Move]);
         assert_eq!(p.cursor(), Cursor::Arrow);
         p.moved(700.0, 160.0);

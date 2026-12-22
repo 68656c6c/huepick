@@ -72,6 +72,21 @@ impl Recent {
     }
 }
 
+/// Says when the file has changed since it was last asked.
+#[derive(Default)]
+pub struct Watch(Option<std::time::SystemTime>);
+
+impl Watch {
+    pub fn changed(&mut self) -> Option<Recent> {
+        self.look(&path()?)
+    }
+
+    fn look(&mut self, path: &Path) -> Option<Recent> {
+        let at = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+        (self.0.replace(at) != Some(at)).then(|| Recent::load_from(path))
+    }
+}
+
 /// Keeps a colour picked from the screen.
 pub fn picked(rgb: [u8; 3]) {
     let mut recent = Recent::load();
@@ -109,9 +124,13 @@ mod tests {
         r.push(grey(9));
         r.save_to(&file);
         assert_eq!(Recent::load_from(&file), r);
+        let mut watch = Watch::default();
+        assert_eq!((watch.look(&file), watch.look(&file)), (Some(r.clone()), None));
+        std::thread::sleep(std::time::Duration::from_millis(20));
         r.selected = None;
         r.save_to(&file);
         assert_eq!(Recent::load_from(&file), r);
+        assert_eq!(watch.look(&file), Some(r));
         assert_eq!(std::fs::read_dir(dir.join("huepick")).unwrap().count(), 1);
         std::fs::remove_file(&file).unwrap();
         assert_eq!(Recent::load_from(&file), Recent::default());

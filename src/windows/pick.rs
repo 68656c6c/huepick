@@ -23,7 +23,7 @@ use windows_sys::Win32::{
     UI::{
         Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE, VK_MENU, VK_RETURN, VK_SPACE, VK_TAB},
         WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, MSG,
+            ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, MSG,
             PostQuitMessage, SW_SHOW, SetCursor, SetForegroundWindow, ShowWindow, TranslateMessage, WM_CLOSE,
             WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
             WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_CHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
@@ -189,6 +189,8 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
     }
     let st = STATE.with(|s| s.borrow_mut().take());
     super::debug_objects("picker done");
+    // to the window that started this pick
+    unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     for h in hwnds {
         unsafe { DestroyWindow(h) };
     }

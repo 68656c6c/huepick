@@ -112,13 +112,25 @@ local function handlePick()
   end)
 end
 
+-- A panel opens beside the bar widget that toggles it. The one that opened it
+-- before the pick is asked to do so again; a panel opened without a widget is
+-- opened from here, where its settings place it.
+local function reopenPanel()
+  local opener = noctalia.state.get("panelOpener")
+  if opener == nil or opener == "" then
+    noctalia.togglePanel("68656c6c/huepick:panel")
+  else
+    noctalia.state.set("panelReturn", (noctalia.state.get("panelReturn") or 0) + 1)
+  end
+end
+
 local function handlePickFromPanel()
   picker.runPicker(function(hex, copyText)
-    if hex == nil then
-      return
+    if hex ~= nil then
+      setSelected(hex, 1)
+      notifyPicked(hex, copyText)
     end
-    setSelected(hex, 1)
-    notifyPicked(hex, copyText)
+    reopenPanel()
   end)
 end
 

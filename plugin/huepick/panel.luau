@@ -7,13 +7,19 @@ local picker = require("./picker.luau")
 -- it is written on the right. With the gap and the panel's own padding they
 -- make up the width in plugin.toml.
 local LEFT = 400
-local RIGHT = 328
+local RIGHT = 360
 local COLUMN_GAP = 24
 -- twelve of them, the whole history, fill the left column
 local SWATCH_SIZE = 28
 
 local showCloseBtn = true
 local waitingForPanelPick = false
+local isOpen = false
+-- the kind of colour vision whose colour the fields hold, and the one under the pointer
+local chosen = nil
+local hovered = nil
+-- what huepick says of the selected colour
+local info = nil
 local initialSessionColor = nil
 local initialSessionOpacity = 1
 local initialChanged = false
@@ -33,6 +39,11 @@ local function customNotify(title: string, body: string?)
     return
   end
   noctalia.notify(title, body)
+end
+
+local function copyText(text: string)
+  noctalia.copyToClipboard(text, "text/plain;charset=utf-8")
+  customNotify(tr("color_picker"), tr("color_copied", { color = text }))
 end
 
 local function sendToService(event, payload)
@@ -67,7 +78,15 @@ local function getSelectedOpacity()
   return tonumber(noctalia.state.get("selectedOpacity")) or 1
 end
 
+-- What the fields hold and copy: the selected colour, or the one that was
+-- pressed under "How it looks".
+local function getShownColor()
+  local seen = chosen and info and info.vision and info.vision[chosen]
+  return seen and seen.hex:upper() or getSelectedColor()
+end
+
 local function setSelected(hex, opacity)
+  chosen = nil
   commitInitialColorIfFirstChange(hex)
   noctalia.state.set("selectedColor", hex)
   noctalia.state.set("selectedOpacity", tonumber(opacity) or 1)
@@ -144,34 +163,37 @@ local function renderParamPart(labelStr, valStr, keyStr, submitFunc, flexRatio)
   })
 end
 
--- One of the other formats: its name, a field and a button to copy it.
-local function renderColorspaceLine(name: string, value, onSubmit, onCopy, keySuffix)
+-- One of the formats: its name, a field and a button to copy it.
+local function renderFormatLine(name: string, text: string, onSubmit, keySuffix)
   return ui.row({ gap = 8, align = "center" }, {
     ui.row({ width = 52, align = "center" }, {
       ui.label({ text = name, fontSize = 12, color = "on_surface_variant" }),
     }),
     ui.input({
-      key = name .. "-input-" .. keySuffix,
-      value = value:match("%((.-)%)") or value,
+      key = "list-" .. name .. "-" .. keySuffix,
+      value = text:match("%((.-)%)") or text,
       controlSize = "sm",
       flexGrow = 1,
       onSubmit = onSubmit,
     }),
-    ui.button({ glyph = "copy", variant = "ghost", controlSize = "sm", onClick = onCopy }),
+    ui.button({
+      glyph = "copy",
+      variant = "ghost",
+      controlSize = "sm",
+      onClick = function()
+        copyText(text)
+      end,
+    }),
   })
 end
 
-local function buildColorspaceRow(inputs, copyAction, isPrimary)
+local function buildColorspaceRow(inputs, copyAction)
   local children = {}
   for _, input in ipairs(inputs) do
     table.insert(children, input)
   end
 
-  if isPrimary then
-    table.insert(children, ui.button({ glyph = "copy", variant = "primary", controlSize = "md", onClick = copyAction }))
-  else
-    table.insert(children, ui.button({ glyph = "copy", variant = "ghost", onClick = copyAction }))
-  end
+  table.insert(children, ui.button({ glyph = "copy", variant = "primary", controlSize = "md", onClick = copyAction }))
 
   return ui.row({ gap = 8, align = "center", flexGrow = 1 }, children)
 end
@@ -204,13 +226,11 @@ end
 --==============================================
 
 local function processCopy(formatFunc)
-  local current = getSelectedColor()
+  local current = getShownColor()
   if current == nil then
     return
   end
-  local text = formatFunc(current, getSelectedOpacity())
-  noctalia.copyToClipboard(text, "text/plain;charset=utf-8")
-  customNotify(tr("color_picker"), tr("color_copied", { color = text }))
+  copyText(formatFunc(current, getSelectedOpacity()))
 end
 
 colorspaces = {
@@ -225,32 +245,28 @@ colorspaces = {
     copy = function()
       processCopy(color.formatHex)
     end,
-    render = function(current, opacity, keySuffix, isPrimary)
-      if isPrimary then
-        local inputs = {
-          ui.input({
-            key = "HEX-input-" .. keySuffix,
-            value = color.formatHex(current, opacity),
-            flexGrow = 2,
-            onSubmit = "onSubmitHex",
-          }),
-          renderParamPart(
-            "A",
-            tostring(math.floor(opacity * 100 + 0.5)) .. "%",
-            "A-hex-" .. keySuffix,
-            "onOpacityInputSubmit",
-            1.25
-          ),
-        }
-        local row = buildColorspaceRow(inputs, "onCopyHex", true)
+    render = function(current, opacity, keySuffix)
+      local inputs = {
+        ui.input({
+          key = "HEX-input-" .. keySuffix,
+          value = color.formatHex(current, opacity),
+          flexGrow = 2,
+          onSubmit = "onSubmitHex",
+        }),
+        renderParamPart(
+          "A",
+          tostring(math.floor(opacity * 100 + 0.5)) .. "%",
+          "A-hex-" .. keySuffix,
+          "onOpacityInputSubmit",
+          1.25
+        ),
+      }
+      local row = buildColorspaceRow(inputs, "onCopyHex")
 
-        return ui.row({ gap = 8, align = "center" }, {
-          previewSwatch(current, opacity),
-          row,
-        })
-      else
-        return renderColorspaceLine("HEX", color.formatHex(current, opacity), "onSubmitHex", "onCopyHex", keySuffix)
-      end
+      return ui.row({ gap = 8, align = "center" }, {
+        previewSwatch(current, opacity),
+        row,
+      })
     end,
   },
   rgb = {
@@ -262,7 +278,7 @@ colorspaces = {
       end
     end,
     submitParts = function(part, newValue)
-      local current = getSelectedColor()
+      local current = getShownColor()
       if not current then
         return
       end
@@ -287,31 +303,21 @@ colorspaces = {
     copy = function()
       processCopy(color.formatRgb)
     end,
-    render = function(current, opacity, keySuffix, isPrimary)
-      if isPrimary then
-        local r, g, b = color.hexToRgb(current)
-        local a = tostring(math.floor(opacity * 100 + 0.5)) .. "%"
-        local inputs = {
-          renderParamPart("R", tostring(r), "R-" .. keySuffix, "onSubmitRgbR"),
-          renderParamPart("G", tostring(g), "G-" .. keySuffix, "onSubmitRgbG"),
-          renderParamPart("B", tostring(b), "B-" .. keySuffix, "onSubmitRgbB"),
-          renderParamPart("A", a, "A-rgb-" .. keySuffix, "onOpacityInputSubmit", 1.25),
-        }
-        local row = buildColorspaceRow(inputs, "onCopyRgb", true)
+    render = function(current, opacity, keySuffix)
+      local r, g, b = color.hexToRgb(current)
+      local a = tostring(math.floor(opacity * 100 + 0.5)) .. "%"
+      local inputs = {
+        renderParamPart("R", tostring(r), "R-" .. keySuffix, "onSubmitRgbR"),
+        renderParamPart("G", tostring(g), "G-" .. keySuffix, "onSubmitRgbG"),
+        renderParamPart("B", tostring(b), "B-" .. keySuffix, "onSubmitRgbB"),
+        renderParamPart("A", a, "A-rgb-" .. keySuffix, "onOpacityInputSubmit", 1.25),
+      }
+      local row = buildColorspaceRow(inputs, "onCopyRgb")
 
-        return ui.row({ gap = 8, align = "center" }, {
-          previewSwatch(current, opacity),
-          row,
-        })
-      else
-        return renderColorspaceLine(
-          "RGB(A)",
-          color.formatRgb(current, opacity),
-          "onSubmitRgb",
-          "onCopyRgb",
-          keySuffix
-        )
-      end
+      return ui.row({ gap = 8, align = "center" }, {
+        previewSwatch(current, opacity),
+        row,
+      })
     end,
   },
   hsl = {
@@ -323,7 +329,7 @@ colorspaces = {
       end
     end,
     submitParts = function(part, newValue)
-      local current = getSelectedColor()
+      local current = getShownColor()
       if not current then
         return
       end
@@ -349,32 +355,22 @@ colorspaces = {
     copy = function()
       processCopy(color.formatHsl)
     end,
-    render = function(current, opacity, keySuffix, isPrimary)
-      if isPrimary then
-        local r, g, b = color.hexToRgb(current)
-        local h, s, l = color.rgbToHsl(r, g, b)
-        local a = tostring(math.floor(opacity * 100 + 0.5)) .. "%"
-        local inputs = {
-          renderParamPart("H", tostring(h), "H-" .. keySuffix, "onSubmitHslH"),
-          renderParamPart("S", tostring(s), "S-" .. keySuffix, "onSubmitHslS"),
-          renderParamPart("L", tostring(l), "L-" .. keySuffix, "onSubmitHslL"),
-          renderParamPart("A", a, "A-hsl-" .. keySuffix, "onOpacityInputSubmit", 1.25),
-        }
-        local row = buildColorspaceRow(inputs, "onCopyHsl", true)
+    render = function(current, opacity, keySuffix)
+      local r, g, b = color.hexToRgb(current)
+      local h, s, l = color.rgbToHsl(r, g, b)
+      local a = tostring(math.floor(opacity * 100 + 0.5)) .. "%"
+      local inputs = {
+        renderParamPart("H", tostring(h), "H-" .. keySuffix, "onSubmitHslH"),
+        renderParamPart("S", tostring(s), "S-" .. keySuffix, "onSubmitHslS"),
+        renderParamPart("L", tostring(l), "L-" .. keySuffix, "onSubmitHslL"),
+        renderParamPart("A", a, "A-hsl-" .. keySuffix, "onOpacityInputSubmit", 1.25),
+      }
+      local row = buildColorspaceRow(inputs, "onCopyHsl")
 
-        return ui.row({ gap = 8, align = "center" }, {
-          previewSwatch(current, opacity),
-          row,
-        })
-      else
-        return renderColorspaceLine(
-          "HSL(A)",
-          color.formatHsl(current, opacity),
-          "onSubmitHsl",
-          "onCopyHsl",
-          keySuffix
-        )
-      end
+      return ui.row({ gap = 8, align = "center" }, {
+        previewSwatch(current, opacity),
+        row,
+      })
     end,
   },
   oklch = {
@@ -388,33 +384,23 @@ colorspaces = {
     copy = function()
       processCopy(color.formatOklch)
     end,
-    render = function(current, opacity, keySuffix, isPrimary)
-      if isPrimary then
-        local a = tostring(math.floor(opacity * 100 + 0.5)) .. "%"
-        local inputs = {
-          -- three decimals do not fit in a field each
-          ui.input({
-            key = "OKLCH-input-" .. keySuffix,
-            value = table.concat({ color.oklchParts(current) }, " "),
-            flexGrow = 2,
-            onSubmit = "onSubmitOklch",
-          }),
-          renderParamPart("A", a, "A-oklch-" .. keySuffix, "onOpacityInputSubmit", 1.25),
-        }
+    render = function(current, opacity, keySuffix)
+      local a = tostring(math.floor(opacity * 100 + 0.5)) .. "%"
+      local inputs = {
+        -- three decimals do not fit in a field each
+        ui.input({
+          key = "OKLCH-input-" .. keySuffix,
+          value = table.concat({ color.oklchParts(current) }, " "),
+          flexGrow = 2,
+          onSubmit = "onSubmitOklch",
+        }),
+        renderParamPart("A", a, "A-oklch-" .. keySuffix, "onOpacityInputSubmit", 1.25),
+      }
 
-        return ui.row({ gap = 8, align = "center" }, {
-          previewSwatch(current, opacity),
-          buildColorspaceRow(inputs, "onCopyOklch", true),
-        })
-      else
-        return renderColorspaceLine(
-          "OKLCH",
-          color.formatOklch(current, opacity),
-          "onSubmitOklch",
-          "onCopyOklch",
-          keySuffix
-        )
-      end
+      return ui.row({ gap = 8, align = "center" }, {
+        previewSwatch(current, opacity),
+        buildColorspaceRow(inputs, "onCopyOklch"),
+      })
     end,
   },
 }
@@ -485,7 +471,6 @@ end
 -- NAME AND COLOUR VISION
 --==============================================
 
-local info = nil
 local infoHex = nil
 
 local inFlight = false
@@ -517,6 +502,7 @@ local function ensureInfo(current)
   -- the last answer stays up until the next one: without it the panel would
   -- change its height at every step of a drag
   infoHex = hex
+  chosen = nil
   if not inFlight then
     request(hex)
   end
@@ -526,6 +512,38 @@ local VISIONS = { "protan", "deutan", "tritan", "achroma" }
 
 local function renderHeading(key)
   return ui.label({ text = tr(key), fontSize = 12, color = "primary", fontWeight = "bold" })
+end
+
+-- "Protan" of "Protan, red-weak".
+local function visionName(v: string): string
+  local label = tr("vision." .. v)
+  return label:match("^[^,]+") or label
+end
+
+-- A press puts that colour in the fields; another puts the selected one back.
+local function chooseVision(v: string)
+  chosen = chosen ~= v and v or nil
+  render()
+end
+
+local FORMATS = {
+  { "HEX", color.formatHex, "onSubmitHex" },
+  { "RGB(A)", color.formatRgb, "onSubmitRgb" },
+  { "HSL(A)", color.formatHsl, "onSubmitHsl" },
+  { "OKLCH", color.formatOklch, "onSubmitOklch" },
+}
+
+-- Every format of the colour in the fields.
+local function renderFormats(current: string, opacity: number)
+  local title = tr("formats")
+  if chosen then
+    title = title .. " · " .. visionName(chosen)
+  end
+  local lines = { ui.label({ text = title, fontSize = 12, color = "primary", fontWeight = "bold" }) }
+  for _, f in ipairs(FORMATS) do
+    table.insert(lines, renderFormatLine(f[1], f[2](current, opacity), f[3], current .. "-" .. opacity))
+  end
+  return ui.column({ gap = 6 }, lines)
 end
 
 local function renderNameBlock()
@@ -542,34 +560,62 @@ local function renderNameBlock()
     local s = info.vision and info.vision[v]
     if s then
       local isMine = v == mine
+      local isChosen = v == chosen
       local labelText = tr("vision." .. v)
       if isMine then
         -- in place of the explanation, which the person it is about can do without
-        labelText = (labelText:match("^[^,]+") or labelText) .. " · " .. tr("yours")
+        labelText = visionName(v) .. " · " .. tr("yours")
       end
       table.insert(
         rows,
-        ui.row({ gap = 8, align = "center" }, {
-          ui.box({
-            width = 18,
-            height = 18,
-            fill = s.hex,
-            radius = 4,
-            border = isMine and "primary" or "outline_variant",
-            tooltip = s.hex,
-          }),
+        -- framed like the buttons, since it is one; the button in it copies
+        ui.row({
+          key = "vision-" .. v,
+          gap = 8,
+          align = "center",
+          paddingH = 6,
+          minHeight = 30,
+          radius = getSystemRadius(),
+          fill = isChosen and "primary/0.16" or (v == hovered and "primary/0.08" or "surface_variant/0.4"),
+          border = isChosen and "primary" or "outline_variant",
+          borderWidth = 1,
+          onClick = function()
+            chooseVision(v)
+          end,
+          onHover = function(state)
+            if state == "true" then
+              hovered = v
+            elseif hovered == v then
+              hovered = nil
+            end
+            render()
+          end,
+        }, {
+          ui.box({ width = 18, height = 18, fill = s.hex, radius = 4, border = "outline_variant" }),
           -- a label takes only the width of its text; the row around it is what lines the names up
-          ui.row({ width = 116, align = "center" }, {
+          ui.row({ width = 112, align = "center" }, {
             ui.label({
               text = labelText,
               fontSize = 12,
-              maxWidth = 116,
+              maxWidth = 112,
               maxLines = 1,
-              color = isMine and "primary" or "on_surface_variant",
+              color = (isMine or isChosen) and "primary" or "on_surface_variant",
               fontWeight = isMine and "bold" or "normal",
             }),
           }),
-          ui.label({ text = s.name .. " · " .. s.plain, fontSize = 12, maxWidth = RIGHT - 150, maxLines = 1 }),
+          ui.row({ flexGrow = 1, align = "center" }, {
+            ui.label({ text = s.name .. " · " .. s.plain, fontSize = 12, maxWidth = RIGHT - 194, maxLines = 1 }),
+          }),
+          ui.button({
+            glyph = "copy",
+            glyphSize = 14,
+            variant = "ghost",
+            width = 28,
+            height = 26,
+            onClick = function()
+              copyText(color.formatHex(s.hex:upper(), getSelectedOpacity()))
+            end,
+          }),
         })
       )
     end
@@ -579,7 +625,7 @@ local function renderNameBlock()
     ui.label({ text = info.name, fontSize = 20, fontWeight = "bold", maxWidth = RIGHT, maxLines = 1 }),
     ui.label({
       text = info.plain .. " · " .. tr("nearest_to", {
-        hex = info.name_hex or "",
+        hex = (info.name_hex or ""):upper(),
         de = string.format("%.1f", tonumber(info.delta_e) or 0),
       }),
       fontSize = 12,
@@ -587,7 +633,7 @@ local function renderNameBlock()
       color = "on_surface_variant",
     }),
     renderHeading("looks_like"),
-    ui.column({ gap = 6 }, rows),
+    ui.column({ gap = 4 }, rows),
   })
 end
 --==============================================
@@ -624,21 +670,10 @@ function render()
   end
 
   ensureInfo(current)
-  local keySuffix = current .. "-" .. opacity
+  local shown = getShownColor()
+  local keySuffix = shown .. "-" .. opacity
   local primaryKey = noctalia.getConfig("main-colorspace") or "hex"
   local primaryObj = colorspaces[primaryKey] or colorspaces.hex
-
-  local secondaryKeys = {}
-  for _, k in ipairs({ "hex", "rgb", "hsl", "oklch" }) do
-    if k ~= primaryKey then
-      table.insert(secondaryKeys, k)
-    end
-  end
-
-  local formats = { renderHeading("other_formats") }
-  for _, k in ipairs(secondaryKeys) do
-    table.insert(formats, colorspaces[k].render(current, opacity, keySuffix, false))
-  end
 
   panel.render(ui.column({ gap = 12 }, {
     renderTitlebar(),
@@ -656,12 +691,12 @@ function render()
             applyPickerColor(c, true)
           end,
         }),
-        primaryObj.render(current, opacity, keySuffix, true),
+        primaryObj.render(shown, opacity, keySuffix),
         ui.column({ gap = 6 }, { renderHeading("recent_colors"), renderRecent() }),
       }),
       ui.column({ width = RIGHT, gap = 16 }, {
         renderNameBlock(),
-        ui.column({ gap = 6 }, formats),
+        renderFormats(shown, opacity),
       }),
     }),
   }))
@@ -675,6 +710,8 @@ function handleHistoryClick(index: number)
   end
 end
 
+-- The service picks once the panel is out of the way and then has it opened
+-- again, whether or not a colour was picked.
 function onPickClickedFromPanel()
   waitingForPanelPick = true
   panel.close()
@@ -685,31 +722,38 @@ function onCloseClicked()
 end
 
 function onClose()
+  isOpen = false
+  hovered = nil
   if waitingForPanelPick then
+    waitingForPanelPick = false
     sendToService("pick-panel")
     return
   end
+  -- closed for good: whoever opens it next says so again
+  noctalia.state.set("panelOpener", "")
   sendToService("save-selected")
 end
 
 function onOpen(context)
+  isOpen = true
+  chosen = nil
   showCloseBtn = noctalia.getSetting("shell.show_close_buttons")
   initialChanged = false
   initialSessionColor = getSelectedColor()
   initialSessionOpacity = getSelectedOpacity()
-
-  noctalia.state.watch("selectedColor", function(newHex)
-    if waitingForPanelPick then
-      waitingForPanelPick = false
-      noctalia.togglePanel("68656c6c/huepick:panel")
-      return
-    end
-    commitInitialColorIfFirstChange(newHex)
-    render()
-  end)
-
-  noctalia.state.watch("colorHistory", function()
-    render()
-  end)
   render()
 end
+
+noctalia.state.watch("selectedColor", function(newHex)
+  if not isOpen then
+    return
+  end
+  commitInitialColorIfFirstChange(newHex)
+  render()
+end)
+
+noctalia.state.watch("colorHistory", function()
+  if isOpen then
+    render()
+  end
+end)

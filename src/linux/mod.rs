@@ -1,4 +1,5 @@
 mod companion;
+mod events;
 mod keys;
 mod pick;
 mod shot;

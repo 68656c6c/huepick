@@ -110,7 +110,7 @@ pub fn run(args: &Args) -> Result<(), String> {
         exit: false,
     };
     while !app.exit {
-        queue.blocking_dispatch(&mut app).map_err(|e| e.to_string())?;
+        super::events::wait(&mut queue, &mut app, None)?;
     }
     Ok(())
 }

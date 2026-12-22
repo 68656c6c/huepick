@@ -169,7 +169,7 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
     app.cover(&conn, &qh, outputs)?;
 
     while !app.exit {
-        queue.blocking_dispatch(&mut app).map_err(|e| e.to_string())?;
+        super::events::wait(&mut queue, &mut app, None)?;
         if !app.fresh.is_empty() {
             // a screen plugged in meanwhile; the pick goes on without it
             // where it cannot be seen

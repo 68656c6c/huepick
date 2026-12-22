@@ -6,7 +6,7 @@ use std::{
 };
 
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState, FrameCallbackData, Region},
+    compositor::{CompositorHandler, CompositorState, FrameCallbackData},
     delegate_registry,
     output::{OutputHandler, OutputState},
     reexports::client::{
@@ -45,16 +45,15 @@ const APP_ID: &str = "io.github._68656c6c.huepick";
 const TWICE: Duration = Duration::from_millis(400);
 /// How often the companion is looked for, which others start and stop too.
 const LOOK: Duration = Duration::from_millis(500);
-/// The window is given this long to be gone from the screen before a pick
-/// takes its picture, should the compositor not say that it is.
-const GONE: Duration = Duration::from_millis(250);
-/// Pictures the compositor has shown without the window when a pick starts.
-const FRAMES: u8 = 3;
+/// From closing the window to the picture of the screen without it, in which
+/// compositors fade it out.
+const GONE: Duration = Duration::from_millis(350);
 
-/// The window while a pick runs. It stays where it is and turns invisible:
-/// one that is closed and opened again comes up where the compositor likes.
+/// While a pick runs there is no window. One that was only made invisible would
+/// stay in its place, but a compositor may blur what is behind it, and the pick
+/// would be of that.
 enum Away {
-    Going { frames: u8, since: Instant },
+    Going(Instant),
     Picking(Child),
 }
 
@@ -64,7 +63,8 @@ struct App {
     seats: SeatState,
     outputs: OutputState,
     shm: Shm,
-    window: Window,
+    shell: XdgShell,
+    window: Option<Window>,
     pool: SlotPool,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<(wl_seat::WlSeat, ThemedPointer)>,
@@ -112,15 +112,7 @@ fn show(args: &Args) -> Result<(), String> {
     let shell = XdgShell::bind(&globals, &qh).map_err(|_| "compositor has no windows")?;
     let shm = Shm::bind(&globals, &qh).map_err(|_| "no wl_shm")?;
 
-    let window = shell.create_window(compositor.create_surface(&qh), WindowDecorations::ClientOnly, &qh);
     let size = (SIZE.0 as u32, SIZE.1 as u32);
-    window.set_title("huepick");
-    window.set_app_id(APP_ID);
-    // one size only, which has tiling compositors float it
-    window.set_min_size(Some(size));
-    window.set_max_size(Some(size));
-    window.commit();
-
     let can_follow = globals.contents().with_list(|l| {
         ["zwlr_layer_shell_v1", "zwlr_screencopy_manager_v1", "ext_image_copy_capture_manager_v1"]
             .iter()
@@ -136,7 +128,8 @@ fn show(args: &Args) -> Result<(), String> {
         outputs: OutputState::new(&globals, &qh),
         pool: SlotPool::new((size.0 * size.1 * 8) as usize, &shm).map_err(|e| e.to_string())?,
         shm,
-        window,
+        shell,
+        window: None,
         keyboard: None,
         pointer: None,
         modifiers: Modifiers::default(),
@@ -158,6 +151,7 @@ fn show(args: &Args) -> Result<(), String> {
         exit: false,
     };
     app.look();
+    app.open(&qh);
     while !app.exit {
         let wait = app.wait();
         super::events::wait(&mut queue, &mut app, Some(wait))?;
@@ -167,6 +161,18 @@ fn show(args: &Args) -> Result<(), String> {
 }
 
 impl App {
+    fn open(&mut self, qh: &QueueHandle<Self>) {
+        let window = self.shell.create_window(self.compositor.create_surface(qh), WindowDecorations::ClientOnly, qh);
+        let size = (SIZE.0 as u32, SIZE.1 as u32);
+        window.set_title("huepick");
+        window.set_app_id(APP_ID);
+        // one size only, which has tiling compositors float it
+        window.set_min_size(Some(size));
+        window.set_max_size(Some(size));
+        window.commit();
+        self.window = Some(window);
+    }
+
     /// How long there is nothing to do unless the compositor speaks.
     fn wait(&self) -> Duration {
         let now = Instant::now();
@@ -197,7 +203,7 @@ impl App {
             }
         }
         match &mut self.away {
-            Some(Away::Going { frames, since }) if *frames >= FRAMES || since.elapsed() >= GONE => self.start_pick(),
+            Some(Away::Going(since)) if since.elapsed() >= GONE => self.start_pick(qh),
             Some(Away::Picking(child)) => match child.try_wait() {
                 Ok(None) => {}
                 Ok(Some(status)) => {
@@ -206,11 +212,11 @@ impl App {
                         let said = child.stderr.take().map(|mut e| std::io::read_to_string(&mut e).unwrap_or_default());
                         self.panel.tell(crate::last_line(&said.unwrap_or_default()));
                     }
-                    self.back();
+                    self.back(qh);
                 }
                 Err(e) => {
                     self.panel.tell(&e.to_string());
-                    self.back();
+                    self.back(qh);
                 }
             },
             _ => {}
@@ -244,21 +250,20 @@ impl App {
             .spawn()
     }
 
-    fn start_pick(&mut self) {
+    fn start_pick(&mut self, qh: &QueueHandle<Self>) {
         match self.spawn(&["pick", "--autocopy"]) {
             Ok(child) => self.away = Some(Away::Picking(child)),
             Err(e) => {
                 self.panel.tell(&e.to_string());
-                self.back();
+                self.back(qh);
             }
         }
     }
 
-    fn back(&mut self) {
+    fn back(&mut self, qh: &QueueHandle<Self>) {
         self.away = None;
         self.look();
-        self.window.wl_surface().set_input_region(None);
-        self.redraw = true;
+        self.open(qh);
     }
 
     fn follow(&mut self, actions: Vec<Action>, press: Option<u32>) {
@@ -276,12 +281,11 @@ impl App {
                     }
                 }
                 Action::Pick if self.away.is_none() => {
-                    if let Ok(nothing) = Region::new(&self.compositor) {
-                        self.window.wl_surface().set_input_region(Some(nothing.wl_region()));
-                    }
+                    self.window = None;
+                    self.configured = false;
+                    self.frame_pending = false;
                     self.held = None;
-                    self.away = Some(Away::Going { frames: 0, since: Instant::now() });
-                    self.redraw = true;
+                    self.away = Some(Away::Going(Instant::now()));
                 }
                 Action::Pick => {}
                 Action::Companion => {
@@ -294,8 +298,8 @@ impl App {
                 }
                 Action::Save => self.panel.recent.save(),
                 Action::Move => {
-                    if let (Some((seat, _)), Some(serial)) = (&self.pointer, press) {
-                        self.window.move_(seat, serial);
+                    if let (Some(window), Some((seat, _)), Some(serial)) = (&self.window, &self.pointer, press) {
+                        window.move_(seat, serial);
                     }
                 }
                 Action::Close => self.exit = true,
@@ -317,8 +321,7 @@ impl App {
     }
 
     fn draw(&mut self, qh: &QueueHandle<Self>) {
-        let going = matches!(self.away, Some(Away::Going { .. }));
-        if !self.configured || self.frame_pending || !(self.redraw || going) {
+        if !self.configured || self.frame_pending || !self.redraw {
             return;
         }
         let s = self.scale;
@@ -326,32 +329,31 @@ impl App {
         let (left, top, k) = self.fit();
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
         canvas.fill(0);
-        if self.away.is_none() {
-            let u = k * s as f32;
-            let Some(mut pm) = Pixmap::new((SIZE.0 * u).round().max(1.0) as u32, (SIZE.1 * u).round().max(1.0) as u32) else { return };
-            self.panel.draw(&mut pm, u);
-            let ground = self.panel.ground();
-            if (left, top) != (0.0, 0.0) {
-                canvas.as_chunks_mut::<4>().0.fill([ground[2], ground[1], ground[0], 255]);
-            }
-            let (left, top) = (left as usize * s as usize, top as usize * s as usize);
-            let across = (pm.width() as usize).min(w as usize - left) * 4;
-            for (row, from) in canvas.chunks_exact_mut(w as usize * 4).skip(top).zip(pm.data().chunks_exact(pm.width() as usize * 4)) {
-                for (d, p) in row[left * 4..left * 4 + across].as_chunks_mut::<4>().0.iter_mut().zip(from.as_chunks::<4>().0) {
-                    // the corners are clear, or show the ground beside the panel
-                    let back = [d[0], d[1], d[2], d[3]].map(|b| b as u32 * (255 - p[3] as u32) / 255);
-                    *d = [p[2] as u32 + back[0], p[1] as u32 + back[1], p[0] as u32 + back[2], p[3] as u32 + back[3]].map(|v| v.min(255) as u8);
-                }
+        let u = k * s as f32;
+        let Some(mut pm) = Pixmap::new((SIZE.0 * u).round().max(1.0) as u32, (SIZE.1 * u).round().max(1.0) as u32) else { return };
+        self.panel.draw(&mut pm, u);
+        let ground = self.panel.ground();
+        if (left, top) != (0.0, 0.0) {
+            canvas.as_chunks_mut::<4>().0.fill([ground[2], ground[1], ground[0], 255]);
+        }
+        let (left, top) = (left as usize * s as usize, top as usize * s as usize);
+        let across = (pm.width() as usize).min(w as usize - left) * 4;
+        for (row, from) in canvas.chunks_exact_mut(w as usize * 4).skip(top).zip(pm.data().chunks_exact(pm.width() as usize * 4)) {
+            for (d, p) in row[left * 4..left * 4 + across].as_chunks_mut::<4>().0.iter_mut().zip(from.as_chunks::<4>().0) {
+                // the corners are clear, or show the ground beside the panel
+                let back = [d[0], d[1], d[2], d[3]].map(|b| b as u32 * (255 - p[3] as u32) / 255);
+                *d = [p[2] as u32 + back[0], p[1] as u32 + back[1], p[0] as u32 + back[2], p[3] as u32 + back[3]].map(|v| v.min(255) as u8);
             }
         }
-        let surface = self.window.wl_surface();
+        let Some(window) = &self.window else { return };
+        let surface = window.wl_surface();
         surface.set_buffer_scale(s);
         surface.damage_buffer(0, 0, w, h);
         surface.frame(qh, FrameCallbackData(surface.clone()));
         if buffer.attach_to(surface).is_ok() {
             self.frame_pending = true;
             self.redraw = false;
-            self.window.commit();
+            window.commit();
         }
     }
 
@@ -421,9 +423,6 @@ impl CompositorHandler for App {
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         self.frame_pending = false;
-        if let Some(Away::Going { frames, .. }) = &mut self.away {
-            *frames += 1;
-        }
     }
     fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
     fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
@@ -501,7 +500,7 @@ impl KeyboardHandler for App {
 
 impl PointerHandler for App {
     fn pointer_frame(&mut self, conn: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
-        for e in events.iter().filter(|e| &e.surface == self.window.wl_surface()).cloned().collect::<Vec<_>>() {
+        for e in events.iter().filter(|e| self.window.as_ref().is_some_and(|w| &e.surface == w.wl_surface())).cloned().collect::<Vec<_>>() {
             let (x, y) = self.on_panel(e.position);
             match e.kind {
                 PointerEventKind::Press { button: BTN_LEFT, serial, .. } => {

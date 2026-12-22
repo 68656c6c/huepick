@@ -41,5 +41,7 @@ noctalia plugin.
   what cannot be read is put back.
 - The first change after opening puts the colour it opened with in the recent
   colours; a pick always goes there.
-- "pick from screen" gets the window out of the way and brings it back in its
-  place, picked or not. The pick copies what its card marks.
+- "pick from screen" closes the window and opens it again, picked or not. On
+  Windows that is where it was; on Wayland the compositor decides, which is the
+  middle. (An invisible window would keep its place, but Hyprland blurs what is
+  behind one, and the pick would be of that.) The pick copies what its card marks.

@@ -9,7 +9,7 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
-use huepick_core::{PixmapMut, PixmapRef, render::Selection, theme};
+use huepick_core::{PixmapMut, PixmapRef, colour::CopyFormat, render::Selection, theme};
 use jni::{
     JNIEnv,
     objects::{JByteBuffer, JClass, JIntArray, JObject, JObjectArray},
@@ -137,6 +137,7 @@ pub extern "system" fn Java_io_github_x68656c6c_huepick_Native_card<'l>(
     ay: jfloat,
     area: jboolean,
     u: jfloat,
+    copy: jint,
     view: jint,
     dark: jboolean,
 ) -> JIntArray<'l> {
@@ -148,10 +149,11 @@ pub extern "system" fn Java_io_github_x68656c6c_huepick_Native_card<'l>(
             return None;
         }
         let sel = Selection { cursor: (cx, cy), anchor: (area != 0).then_some((ax, ay)), hover_size: 1 };
+        let copy = CopyFormat::ALL[(copy.max(0) as usize) % CopyFormat::ALL.len()];
         let view = usize::try_from(view).unwrap_or(0);
         let src = picture.pixmap()?;
         let mut dst = out.pixmap_mut()?;
-        catch_unwind(AssertUnwindSafe(|| picker().lock().unwrap_or_else(|e| e.into_inner()).card(src, &mut dst, &sel, u, view, dark != 0))).ok()
+        catch_unwind(AssertUnwindSafe(|| picker().lock().unwrap_or_else(|e| e.into_inner()).card(src, &mut dst, &sel, u, copy, view, dark != 0))).ok()
     })();
     ints(&mut env, &drawn.unwrap_or_default())
 }

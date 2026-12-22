@@ -53,6 +53,9 @@ class PickerView(context: Context, private var palette: Palette, private var dar
     /** The card is on the screen: it was asked for, there is something to show, and no drag that it would be in the way of. */
     val cardVisible get() = cardOpen && info != null && !dragging
 
+    /** The card as it was last drawn. */
+    internal val cardBitmap get() = card
+
     /** A place on the card, once it has been drawn. */
     internal val cardMiddle get() = if (cardVisible && !cardDst.isEmpty) cardDst.centerX() to cardDst.centerY() else null
 
@@ -81,6 +84,13 @@ class PickerView(context: Context, private var palette: Palette, private var dar
 
     /** Called when the colour shown, or whether one is, may have changed. */
     var onShown: (() -> Unit)? = null
+
+    /** Which format the card marks as the one "copy" copies: an index into the core's four. */
+    var copy = 0
+        set(value) {
+            field = value
+            refresh()
+        }
 
     /** The kind of colour vision the card is drawn for, as `Native.filtered` counts them. */
     var vision = 0
@@ -270,7 +280,7 @@ class PickerView(context: Context, private var palette: Palette, private var dar
         info = if (s == null || b == null || c == null) {
             null
         } else {
-            Native.card(b, c, s.x, s.y, s.ax, s.ay, s.area, scaleFor(s), vision, dark)?.takeIf { it.size >= 8 }
+            Native.card(b, c, s.x, s.y, s.ax, s.ay, s.area, scaleFor(s), copy, vision, dark)?.takeIf { it.size >= 8 }
         }
         lastAsked = SystemClock.uptimeMillis()
         lastCost = lastAsked - began

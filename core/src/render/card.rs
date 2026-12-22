@@ -39,7 +39,8 @@ pub(super) fn card(out: &mut PixmapMut, base: PixmapRef, u: f32, s: &Sample, sel
         u: u.to_bits(),
         radius: opt.radius_scale.to_bits(),
         colours: [theme.surface, theme.outline, theme.primary, theme.on_surface, theme.on_surface_variant],
-        copy: opt.mark_copy.then_some(opt.copy),
+        copy: opt.copy,
+        copy_word: opt.copy_word,
         vision: opt.vision,
         dominant: s.dominant.len(),
     };
@@ -171,13 +172,17 @@ pub(super) fn card_layer(out: &mut PixmapMut, x: f32, y: f32, dominant: usize, l
                 vt.draw_mid(out, &rows[i], vx + 60.0 * u, ry + 8.0 * u, theme.on_surface, 1.0);
             }
             None => {
-                if opt.mark_copy && fmt == opt.copy {
-                    // a tint and a word, so the choice does not rest on colour alone
+                if fmt == opt.copy {
                     fill_round(out, vx - 6.0 * u, ry - 3.0 * u, ix + inner - vx, 22.0 * u, r_small, theme.primary, 0.16);
-                    let tag = "copy";
-                    kt.draw_mid(out, tag, ix + inner - 14.0 * u - kt.width(tag), ry + 8.0 * u, theme.primary, 1.0);
+                    if opt.copy_word {
+                        let tag = "copy";
+                        kt.draw_mid(out, tag, ix + inner - 14.0 * u - kt.width(tag), ry + 8.0 * u, theme.primary, 1.0);
+                    }
                 }
-                kt.draw_mid(out, fmt.label(), vx, ry + 8.0 * u, theme.on_surface_variant, 1.0);
+                // without the word the name is bold, so the choice does not rest on colour alone
+                let marked = fmt == opt.copy && !opt.copy_word;
+                let kt = if marked { bold(12.0) } else { body(12.0) };
+                kt.draw_mid(out, fmt.label(), vx, ry + 8.0 * u, if marked { theme.primary } else { theme.on_surface_variant }, 1.0);
             }
         }
         ry += 24.0 * u;

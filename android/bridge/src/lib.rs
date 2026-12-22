@@ -66,15 +66,15 @@ impl Picker {
 
     /// Samples `picture` at `sel` and draws the card for it at the top left
     /// of `out`, which must hold `card_extent(u)`. As on the desktop, the
-    /// loupe and the marked row follow `view`, an index into `VIEWS`, and the
+    /// loupe and the marked vision row follow `view`, an index into `VIEWS`, and the
     /// colour is the picture's own. Returns the colour as
     /// 0xRRGGBB, the sampled rectangle (x, y, width, height), the card's
     /// width and height in `out`, the number of area rows, and for each of
     /// those its colour and its share in thousandths.
-    pub fn card(&self, picture: PixmapRef, out: &mut PixmapMut, sel: &Selection, u: f32, view: usize, dark: bool) -> Vec<i32> {
+    pub fn card(&self, picture: PixmapRef, out: &mut PixmapMut, sel: &Selection, u: f32, copy: CopyFormat, view: usize, dark: bool) -> Vec<i32> {
         let s = render::sample_in(picture, sel);
         let vision = VIEWS.get(view).copied().unwrap_or(Vision::Normal);
-        let opt = Options { list: LIST, severity: SEVERITY, vision, radius_scale: 1.0, copy: CopyFormat::Hex, mark_copy: false, keys: false, keys_hover: false };
+        let opt = Options { list: LIST, severity: SEVERITY, vision, radius_scale: 1.0, copy, copy_word: false, keys: false, keys_hover: false };
         // what the loupe shows, as the view has it: only these pixels are needed
         let near = (vision != Vision::Normal).then(|| around(picture, sel.cursor, vision)).flatten();
         let mid = render::LOUPE as f32 / 2.0;
@@ -193,7 +193,7 @@ mod tests {
         let mut out = Pixmap::new(w, h).unwrap();
 
         let one = Selection { cursor: (40.0, 50.0), anchor: None, hover_size: 1 };
-        let r = p.card(shot.as_ref(), &mut out.as_mut(), &one, 1.0, 0, true);
+        let r = p.card(shot.as_ref(), &mut out.as_mut(), &one, 1.0, CopyFormat::Hex, 0, true);
         assert_eq!(unpacked(r[0]), render::pixel(&shot, 40, 50));
         assert_eq!(&r[1..5], [40, 50, 1, 1]);
         assert_eq!(r[7], 0);
@@ -202,7 +202,7 @@ mod tests {
         assert_eq!(out.data()[((r[6] as u32 / 2 * w + r[5] as u32 / 2) * 4 + 3) as usize], 255);
 
         let area = Selection { cursor: (120.0, 90.0), anchor: Some((20.0, 30.0)), hover_size: 1 };
-        let r = p.card(shot.as_ref(), &mut out.as_mut(), &area, 1.0, 0, false);
+        let r = p.card(shot.as_ref(), &mut out.as_mut(), &area, 1.0, CopyFormat::Rgb, 0, false);
         assert_eq!(&r[1..5], [20, 30, 101, 61]);
         assert_eq!(unpacked(r[0]), render::sample(&shot, &area).colour);
         assert!((1..=3).contains(&r[7]));
@@ -222,7 +222,7 @@ mod tests {
         let at = Selection { cursor: (19.5, 20.5), anchor: None, hover_size: 1 };
         let draw = |view| {
             let mut out = Pixmap::new(w, h).unwrap();
-            let r = p.card(two.as_ref(), &mut out.as_mut(), &at, 1.0, view, true);
+            let r = p.card(two.as_ref(), &mut out.as_mut(), &at, 1.0, CopyFormat::Hex, view, true);
             (out, r)
         };
         let ((normal, a), (protan, b)) = (draw(0), draw(1));
@@ -242,19 +242,24 @@ mod tests {
     }
 
     #[test]
-    fn no_format_is_marked_on_a_card_that_is_touched() {
+    fn the_format_to_copy_is_marked_without_a_word() {
         let shot = test_shot(300, 200);
         let p = Picker::new();
         let (w, h) = card_extent(1.0);
-        let mut out = Pixmap::new(w, h).unwrap();
         let at = Selection { cursor: (40.0, 50.0), anchor: None, hover_size: 1 };
-        p.card(shot.as_ref(), &mut out.as_mut(), &at, 1.0, 0, true);
-        // where the word was: nothing but the panel, in every row
         let m = render::card_margin(1.0) as u32;
         let surface = unpacked(p.theme_colours(true)[1]);
-        for y in m + 92..m + 184 {
-            for x in m + 340..m + 382 {
-                assert_eq!(render::pixel(&out, x, y), surface, "at {x},{y}");
+        for (chosen, copy) in CopyFormat::ALL.into_iter().enumerate() {
+            let mut out = Pixmap::new(w, h).unwrap();
+            p.card(shot.as_ref(), &mut out.as_mut(), &at, 1.0, copy, 0, true);
+            for row in 0..4 {
+                // the end of the row, where the desktop has the word: one colour throughout
+                let y = m + 92 + 24 * row as u32;
+                let tint = render::pixel(&out, m + 340, y + 8);
+                for (x, y) in (m + 340..m + 376).flat_map(|x| (y + 2..y + 14).map(move |y| (x, y))) {
+                    assert_eq!(render::pixel(&out, x, y), tint, "{copy:?}: at {x},{y}");
+                }
+                assert_eq!(tint != surface, row == chosen, "{copy:?}: row {row}");
             }
         }
     }

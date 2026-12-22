@@ -3,7 +3,7 @@ id = "68656c6c/huepick"
 name = "Huepick"
 description = "Pick a colour from the screen and see its name, and how each type of colour blindness sees it. Forked from oldirtty/color_picker."
 license = "MIT"
-version = "0.2.1"
+version = "0.2.2"
 plugin_api = 43
 icon = "palette"
 dependencies = ["huepick"]
@@ -146,9 +146,9 @@ entry = "widget.luau"
 [[panel]]
 id = "panel"
 entry = "panel.luau"
-width = 780
+width = 812
 height = "content"
-max_height = 560
+max_height = 600
 placement = "floating"
 position = "center"
 

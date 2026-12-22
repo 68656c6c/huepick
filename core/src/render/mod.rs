@@ -127,9 +127,9 @@ pub struct Options {
     pub radius_scale: f32,
     /// Marked on the card; what a pick copies.
     pub copy: CopyFormat,
-    /// Whether the card marks it. A touch screen has a button for copying,
-    /// and there the mark would look like another one.
-    pub mark_copy: bool,
+    /// Whether the mark also says "copy". On a touch screen, which has a
+    /// button for that, the word would look like another one.
+    pub copy_word: bool,
     /// The key reference is up, over the overlay.
     pub keys: bool,
     /// The pointer is on the key reference's close button.
@@ -334,7 +334,7 @@ mod tests {
     use crate::test_shot;
 
     fn options() -> Options {
-        Options { list: NameList::BestOf, severity: 1.0, vision: Vision::Normal, radius_scale: 1.0, copy: CopyFormat::Hex, mark_copy: true, keys: false, keys_hover: false }
+        Options { list: NameList::BestOf, severity: 1.0, vision: Vision::Normal, radius_scale: 1.0, copy: CopyFormat::Hex, copy_word: true, keys: false, keys_hover: false }
     }
 
     /// The picker draws each frame over what a buffer last held, which with

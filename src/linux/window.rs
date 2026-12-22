@@ -1,4 +1,5 @@
-//! `huepick window`: the panel as a window of its own. Run again, it closes.
+//! `huepick window`: the panel, on a layer of its own at an edge of the screen,
+//! or in a window where the compositor has no layers. Run again, it closes.
 
 use std::{
     process::{Child, Command, Stdio},
@@ -19,10 +20,12 @@ use smithay_client_toolkit::{
     seat::{
         Capability, SeatHandler, SeatState,
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers, RepeatInfo},
+        relative_pointer::{RelativeMotionEvent, RelativePointerHandler, RelativePointerState},
         pointer::{CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer},
     },
     shell::{
         WaylandSurface,
+        wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure},
         xdg::{
             XdgShell,
             window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
@@ -30,6 +33,7 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
+use wayland_protocols::wp::relative_pointer::zv1::client::zwp_relative_pointer_v1::ZwpRelativePointerV1;
 
 use huepick_core::{
     Pixmap,
@@ -49,6 +53,44 @@ const LOOK: Duration = Duration::from_millis(500);
 /// compositors fade it out.
 const GONE: Duration = Duration::from_millis(350);
 
+/// Between the panel and the edge of the screen, or the bar there.
+const GAP: i32 = 8;
+
+/// Where the panel opens.
+#[derive(Clone, Copy, PartialEq)]
+pub enum At {
+    Bottom,
+    Top,
+    Center,
+}
+
+/// A layer being dragged. Compositors do not agree on where a pointer is on a
+/// surface that moves under it, so what counts is how far it went.
+struct Grab {
+    from: (f64, f64),
+    now: (f64, f64),
+    /// All screens: left, top, right, bottom. The pointer ends there.
+    desk: (f64, f64, f64, f64),
+    /// `App::moved` as the drag began.
+    place: (i32, i32),
+    /// How far the panel can go on its screen.
+    free: (i32, i32),
+}
+
+enum Shown {
+    Layer(LayerSurface),
+    Window(Window),
+}
+
+impl Shown {
+    fn surface(&self) -> &wl_surface::WlSurface {
+        match self {
+            Shown::Layer(l) => l.wl_surface(),
+            Shown::Window(w) => w.wl_surface(),
+        }
+    }
+}
+
 /// While a pick runs there is no window. One that was only made invisible would
 /// stay in its place, but a compositor may blur what is behind it, and the pick
 /// would be of that.
@@ -63,8 +105,21 @@ struct App {
     seats: SeatState,
     outputs: OutputState,
     shm: Shm,
-    shell: XdgShell,
-    window: Option<Window>,
+    shell: Option<XdgShell>,
+    layers: Option<LayerShell>,
+    window: Option<Shown>,
+    at: At,
+    /// Where it was dragged: from the left, and from the edge it is at.
+    moved: Option<(i32, i32)>,
+    /// The screen it is on, where it comes back after a pick.
+    output: Option<wl_output::WlOutput>,
+    motions: RelativePointerState,
+    /// Tells how far the pointer goes; listened to from the start, so a drag
+    /// misses nothing. Without it the panel stays where it is.
+    motion: Option<ZwpRelativePointerV1>,
+    grab: Option<Grab>,
+    /// `moved` is not on screen yet.
+    shift: bool,
     pool: SlotPool,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<(wl_seat::WlSeat, ThemedPointer)>,
@@ -109,7 +164,11 @@ fn show(args: &Args) -> Result<(), String> {
     let (globals, mut queue) = registry_queue_init(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
     let compositor = CompositorState::bind(&globals, &qh).map_err(|_| "no wl_compositor")?;
-    let shell = XdgShell::bind(&globals, &qh).map_err(|_| "compositor has no windows")?;
+    let layers = LayerShell::bind(&globals, &qh).ok();
+    let shell = XdgShell::bind(&globals, &qh).ok();
+    if layers.is_none() && shell.is_none() {
+        return Err("compositor has no windows".into());
+    }
     let shm = Shm::bind(&globals, &qh).map_err(|_| "no wl_shm")?;
 
     let size = (SIZE.0 as u32, SIZE.1 as u32);
@@ -129,7 +188,15 @@ fn show(args: &Args) -> Result<(), String> {
         pool: SlotPool::new((size.0 * size.1 * 8) as usize, &shm).map_err(|e| e.to_string())?,
         shm,
         shell,
+        layers,
         window: None,
+        at: args.at,
+        moved: None,
+        output: None,
+        motions: RelativePointerState::bind(&globals, &qh),
+        motion: None,
+        grab: None,
+        shift: false,
         keyboard: None,
         pointer: None,
         modifiers: Modifiers::default(),
@@ -162,7 +229,24 @@ fn show(args: &Args) -> Result<(), String> {
 
 impl App {
     fn open(&mut self, qh: &QueueHandle<Self>) {
-        let window = self.shell.create_window(self.compositor.create_surface(qh), WindowDecorations::ClientOnly, qh);
+        let surface = self.compositor.create_surface(qh);
+        if let Some(layers) = &self.layers {
+            let output = self.output.clone().filter(|o| self.outputs.outputs().any(|have| have == *o));
+            if output.is_none() {
+                self.moved = None;
+            }
+            let layer = layers.create_layer_surface(qh, surface, Layer::Top, Some("huepick-window"), output.as_ref());
+            layer.set_size(SIZE.0 as u32, SIZE.1 as u32);
+            layer.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
+            // clear of a bar at that edge
+            layer.set_exclusive_zone(if self.at == At::Center { -1 } else { 0 });
+            self.put(&layer);
+            layer.commit();
+            self.window = Some(Shown::Layer(layer));
+            return;
+        }
+        let Some(shell) = &self.shell else { return };
+        let window = shell.create_window(surface, WindowDecorations::ClientOnly, qh);
         let size = (SIZE.0 as u32, SIZE.1 as u32);
         window.set_title("huepick");
         window.set_app_id(APP_ID);
@@ -170,7 +254,53 @@ impl App {
         window.set_min_size(Some(size));
         window.set_max_size(Some(size));
         window.commit();
-        self.window = Some(window);
+        self.window = Some(Shown::Window(window));
+    }
+
+    /// Says where the layer goes. Left alone, it is in the middle of its edge.
+    fn put(&self, layer: &LayerSurface) {
+        let (left, off) = self.moved.unwrap_or((0, GAP));
+        let side = if self.moved.is_some() { Anchor::LEFT } else { Anchor::empty() };
+        match self.at {
+            At::Bottom => {
+                layer.set_anchor(Anchor::BOTTOM | side);
+                layer.set_margin(0, 0, off, left);
+            }
+            At::Center if self.moved.is_none() => layer.set_anchor(Anchor::empty()),
+            At::Top | At::Center => {
+                layer.set_anchor(Anchor::TOP | side);
+                layer.set_margin(off, 0, 0, left);
+            }
+        }
+    }
+
+    /// Takes hold of the layer at `on`, a point of its surface.
+    fn grab(&mut self, on: (f64, f64)) {
+        let screen = |o: &wl_output::WlOutput| self.outputs.info(o).and_then(|i| Some((i.logical_position?, i.logical_size?)));
+        let (Some(_), Some((at, room))) = (&self.motion, self.output.as_ref().and_then(screen)) else { return };
+        let free = ((room.0 - SIZE.0 as i32).max(0), (room.1 - SIZE.1 as i32).max(0));
+        let place = self.moved.unwrap_or((free.0 / 2, if self.at == At::Center { free.1 / 2 } else { GAP }));
+        let top = if self.at == At::Bottom { free.1 - place.1 } else { place.1 };
+        let from = ((at.0 + place.0) as f64 + on.0, (at.1 + top) as f64 + on.1);
+        let desk = self.outputs.outputs().filter_map(|o| screen(&o)).fold(
+            (from.0, from.1, from.0, from.1),
+            |d, (at, size)| (d.0.min(at.0 as f64), d.1.min(at.1 as f64), d.2.max((at.0 + size.0) as f64), d.3.max((at.1 + size.1) as f64)),
+        );
+        self.grab = Some(Grab { from, now: from, desk, place, free });
+    }
+
+    /// Puts the layer where it was dragged, once a frame.
+    fn shift(&mut self, qh: &QueueHandle<Self>) {
+        if !self.shift || self.frame_pending || !self.configured {
+            return;
+        }
+        let Some(Shown::Layer(layer)) = &self.window else { return };
+        self.put(layer);
+        let surface = layer.wl_surface();
+        surface.frame(qh, FrameCallbackData(surface.clone()));
+        layer.commit();
+        self.frame_pending = true;
+        self.shift = false;
     }
 
     /// How long there is nothing to do unless the compositor speaks.
@@ -221,6 +351,7 @@ impl App {
             },
             _ => {}
         }
+        self.shift(qh);
         self.redraw |= self.panel.take_dirty();
         self.draw(qh);
     }
@@ -291,6 +422,7 @@ impl App {
                 }
                 Action::Pick if self.away.is_none() => {
                     self.window = None;
+                    self.grab = None;
                     self.configured = false;
                     self.frame_pending = false;
                     self.held = None;
@@ -306,8 +438,9 @@ impl App {
                 }
                 Action::Save => self.panel.recent.save(),
                 Action::Move => {
-                    if let (Some(window), Some((seat, _)), Some(serial)) = (&self.window, &self.pointer, press) {
-                        window.move_(seat, serial);
+                    match (&self.window, &self.pointer, press) {
+                        (Some(Shown::Window(window)), Some((seat, _)), Some(serial)) => window.move_(seat, serial),
+                        _ => {}
                     }
                 }
                 Action::Close => self.exit = true,
@@ -354,14 +487,14 @@ impl App {
             }
         }
         let Some(window) = &self.window else { return };
-        let surface = window.wl_surface();
+        let surface = window.surface();
         surface.set_buffer_scale(s);
         surface.damage_buffer(0, 0, w, h);
         surface.frame(qh, FrameCallbackData(surface.clone()));
         if buffer.attach_to(surface).is_ok() {
             self.frame_pending = true;
             self.redraw = false;
-            window.commit();
+            surface.commit();
         }
     }
 
@@ -423,6 +556,23 @@ impl WindowHandler for App {
     }
 }
 
+impl LayerShellHandler for App {
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        // its screen is gone, or the compositor wants it so
+        if matches!(&self.window, Some(Shown::Layer(l)) if l == layer) {
+            self.exit = true;
+        }
+    }
+
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface, to: LayerSurfaceConfigure, _: u32) {
+        let or = |v: u32, own: f32| if v == 0 { own as u32 } else { v };
+        let size = (or(to.new_size.0, SIZE.0), or(to.new_size.1, SIZE.1));
+        self.redraw |= size != self.size || !self.configured;
+        self.size = size;
+        self.configured = true;
+    }
+}
+
 impl CompositorHandler for App {
     fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, factor: i32) {
         self.redraw |= factor.max(1) != self.scale;
@@ -432,7 +582,11 @@ impl CompositorHandler for App {
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         self.frame_pending = false;
     }
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, output: &wl_output::WlOutput) {
+        if self.window.as_ref().is_some_and(|w| w.surface() == surface) {
+            self.output = Some(output.clone());
+        }
+    }
     fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
 }
 
@@ -457,6 +611,7 @@ impl SeatHandler for App {
         if cap == Capability::Pointer && self.pointer.is_none() {
             let surface = self.compositor.create_surface(qh);
             let pointer = self.seats.get_pointer_with_theme::<_, ()>(qh, &seat, self.shm.wl_shm(), surface, ThemeSpec::System);
+            self.motion = pointer.as_ref().ok().and_then(|p| self.motions.get_relative_pointer(p.pointer(), qh).ok());
             self.pointer = pointer.ok().map(|p| (seat, p));
         }
     }
@@ -469,6 +624,10 @@ impl SeatHandler for App {
             }
         }
         if cap == Capability::Pointer {
+            self.grab = None;
+            if let Some(m) = self.motion.take() {
+                m.destroy();
+            }
             self.pointer = None;
         }
     }
@@ -508,14 +667,24 @@ impl KeyboardHandler for App {
 
 impl PointerHandler for App {
     fn pointer_frame(&mut self, conn: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
-        for e in events.iter().filter(|e| self.window.as_ref().is_some_and(|w| &e.surface == w.wl_surface())).cloned().collect::<Vec<_>>() {
+        for e in events.iter().filter(|e| self.window.as_ref().is_some_and(|w| &e.surface == w.surface())).cloned().collect::<Vec<_>>() {
             let (x, y) = self.on_panel(e.position);
+            if self.grab.is_some() {
+                match e.kind {
+                    PointerEventKind::Motion { .. } => continue,
+                    PointerEventKind::Release { button: BTN_LEFT, .. } | PointerEventKind::Leave { .. } => self.grab = None,
+                    _ => {}
+                }
+            }
             match e.kind {
                 PointerEventKind::Press { button: BTN_LEFT, serial, .. } => {
                     let near = |(a, b): (f64, f64)| (a - e.position.0).abs() < 4.0 && (b - e.position.1).abs() < 4.0;
                     let twice = self.last_press.take_if(|(at, _)| at.elapsed() > TWICE).is_none() && self.last_press.is_some_and(|(_, p)| near(p));
                     self.last_press = if twice { None } else { Some((Instant::now(), e.position)) };
                     let then = self.panel.pressed(x, y, twice);
+                    if matches!(self.window, Some(Shown::Layer(_))) && then.contains(&Action::Move) {
+                        self.grab(e.position);
+                    }
                     self.follow(then, Some(serial));
                 }
                 PointerEventKind::Release { button: BTN_LEFT, .. } => {
@@ -531,6 +700,17 @@ impl PointerHandler for App {
             }
             self.point(conn);
         }
+    }
+}
+
+impl RelativePointerHandler for App {
+    fn relative_pointer_motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &ZwpRelativePointerV1, _: &wl_pointer::WlPointer, by: RelativeMotionEvent) {
+        let Some(g) = &mut self.grab else { return };
+        g.now = ((g.now.0 + by.delta.0).clamp(g.desk.0, g.desk.2), (g.now.1 + by.delta.1).clamp(g.desk.1, g.desk.3));
+        let (across, down) = ((g.now.0 - g.from.0).round() as i32, (g.now.1 - g.from.1).round() as i32);
+        let off = g.place.1 + if self.at == At::Bottom { -down } else { down };
+        self.moved = Some(((g.place.0 + across).clamp(0, g.free.0), off.clamp(0, g.free.1)));
+        self.shift = true;
     }
 }
 

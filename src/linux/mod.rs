@@ -27,7 +27,7 @@ pub use companion::toggle as companion;
 pub use keys::run as keys;
 pub use keys::GLOBAL as KEYS;
 pub use pick::run as pick;
-pub use window::run as window;
+pub use window::{At, run as window};
 
 pub fn find_font(family: &str, bold: bool) -> Option<PathBuf> {
     let pattern = if bold { format!("{family}:weight=200") } else { family.to_string() };

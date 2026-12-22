@@ -29,7 +29,8 @@ noctalia plugin.
   - `mod.rs`: what is where, and what a press, key or paste does. It answers
     with what the platform must do: copy, paste, pick, companion, close, move.
   - `draw.rs`: the picture of it.
-- `src/linux/window.rs`: an xdg toplevel with those pixels, input and clipboard.
+- `src/linux/window.rs`: a layer-shell surface with those pixels, input and
+  clipboard; an xdg toplevel where the compositor has no layer shell.
 - `src/windows/window.rs`: a layered window, the same way.
 - `huepick window` opens it. Opening it twice brings one window.
 
@@ -41,10 +42,15 @@ noctalia plugin.
   what cannot be read is put back.
 - The first change after opening puts the colour it opened with in the recent
   colours; a pick always goes there.
-- "pick from screen" closes the window and opens it again, picked or not. On
-  Windows that is where it was; on Wayland the compositor decides, which is the
-  middle. (An invisible window would keep its place, but Hyprland blurs what is
-  behind one, and the pick would be of that.) The pick copies what its card marks.
+- "pick from screen" closes the window and opens it again, picked or not. It
+  comes back where it was. (One only made invisible would not do: Hyprland blurs
+  what is behind it, and the pick would be of that.) The pick copies what its card marks.
+
+- On Linux it opens at an edge of the screen, as the noctalia panel does by its
+  bar: the bottom, or what `--at` says. A plain window was tried first; a
+  compositor puts one in the middle, each time. It is dragged by relative
+  pointer motion, because compositors differ in where they say the pointer is
+  on a surface that moves under it.
 
 ## The Linux download
 

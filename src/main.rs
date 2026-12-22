@@ -55,8 +55,15 @@ options:
   --radius-scale <n>  corner roundness, as noctalia's shell.corner_radius_scale (default 1)
 ";
 
+#[cfg(target_os = "linux")]
+const USAGE_AT: &str = "\
+  --at bottom|top|center   where `huepick window` opens (default bottom); drag it elsewhere
+";
+#[cfg(not(target_os = "linux"))]
+const USAGE_AT: &str = "";
+
 fn usage() -> String {
-    format!("{USAGE}{USAGE_PLATFORM}{USAGE_OPTIONS}")
+    format!("{USAGE}{USAGE_PLATFORM}{USAGE_OPTIONS}{USAGE_AT}")
 }
 
 pub struct Args {
@@ -71,6 +78,8 @@ pub struct Args {
     pub copy: CopyFormat,
     pub positional: Vec<String>,
     pub shot: Option<PathBuf>,
+    #[cfg(target_os = "linux")]
+    pub at: platform::At,
 }
 
 impl Args {
@@ -92,6 +101,8 @@ fn parse() -> Result<Args, String> {
         copy: CopyFormat::load(),
         positional: Vec::new(),
         shot: None,
+        #[cfg(target_os = "linux")]
+        at: platform::At::Bottom,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -116,6 +127,15 @@ fn parse() -> Result<Args, String> {
             "--font" => a.font = Some(val()?),
             "--radius-scale" => a.radius_scale = val()?.parse().map_err(|_| "bad radius scale".to_string())?,
             "--shot" => a.shot = Some(val()?.into()),
+            #[cfg(target_os = "linux")]
+            "--at" => {
+                a.at = match val()?.as_str() {
+                    "bottom" => platform::At::Bottom,
+                    "top" => platform::At::Top,
+                    "center" => platform::At::Center,
+                    o => return Err(format!("unknown place {o}")),
+                }
+            }
             "--copy" => {
                 let v = val()?;
                 a.copy = CopyFormat::parse(&v).ok_or(format!("unknown format {v}"))?;

@@ -386,8 +386,8 @@ impl Window {
         std::fs::write(desk.dir.join("state/huepick/colours"), format!("{colour}\n")).unwrap();
         let child = desk.huepick(&["window"]);
         let ours = parse_hex(colour).unwrap();
-        // the size is fixed, so the desk puts it in the middle
-        let at = ((SIZE.0 - 812) / 2, (SIZE.1 - 470) / 2);
+        // in the middle of the bottom edge, a little off it
+        let at = ((SIZE.0 - 812) / 2, SIZE.1 - 470 - 8);
         let w = Window { child, at };
         until("the window", || w.swatch(desk).filter(|c| *c == ours));
         w
@@ -464,6 +464,50 @@ fn a_pick_from_the_window_sees_behind_it_and_brings_it_back() {
 }
 
 #[test]
+fn the_window_is_dragged_and_comes_back_there_after_a_pick() {
+    let Some(desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    let mut w = Window::open(&desk, "#E0845B");
+    let bare = (300, 30);
+    let from = (w.at.0 + bare.0, w.at.1 + bare.1);
+    pointer.move_to(from.0, from.1);
+    std::thread::sleep(Duration::from_millis(100));
+    pointer.button(LEFT, true);
+    for i in 1..=30 {
+        pointer.move_to(from.0 - 10 * i, from.1 - 8 * i);
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    // it has caught up once the pointer rests
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(60));
+        pointer.move_to(from.0 - 300, from.1 - 240);
+    }
+    pointer.button(LEFT, false);
+    w.at = (w.at.0 - 300, w.at.1 - 240);
+    until("the window where it was dragged", || w.swatch(&desk).filter(|c| *c == [0xe0, 0x84, 0x5b]));
+    // its edge too, to the pixel
+    let s = desk.shot().unwrap();
+    let (x, y) = (w.at.0, w.at.1 + 200);
+    assert!(close(pixel(&s, x - 1, y), pixel(&desk.card, x - 1, y)) && !close(pixel(&s, x + 2, y), pixel(&desk.card, x + 2, y)));
+    w.click(&mut pointer, PICK);
+    let pid = desk.dir.join("huepick-pick.pid");
+    until("the pick", || pid.exists().then_some(()));
+    until("the picker's card", || {
+        pointer.move_to(1199, 200);
+        pointer.move_to(1200, 200);
+        let s = desk.shot()?;
+        (!close(pixel(&s, 5, 5), pixel(&desk.card, 5, 5))).then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    pointer.button(RIGHT, true);
+    pointer.button(RIGHT, false);
+    until("the end of the pick", || (!pid.exists()).then_some(()));
+    until("the window back in its place", || w.swatch(&desk).filter(|c| *c == [0xe0, 0x84, 0x5b]));
+    w.child.kill().unwrap();
+    w.child.wait().unwrap();
+}
+
+#[test]
 fn the_window_starts_the_companion_and_stops_it() {
     let Some(desk) = Desk::open() else { return };
     let mut pointer = desk.pointer();
@@ -508,7 +552,7 @@ fn the_companion_outlives_the_window_that_started_it() {
         let s = desk.shot()?;
         [(SIZE.0 - 812) / 2, SIZE.0 + (1280 - 812) / 2]
             .into_iter()
-            .map(|x| (x, (SIZE.1 - 470) / 2))
+            .map(|x| (x, SIZE.1 - 470 - 8))
             .find(|a| pixel(&s, a.0 + SWATCH.0, a.1 + SWATCH.1) == [0xe0, 0x84, 0x5b])
     });
     pointer.move_to(at.0 + COMPANION.0, at.1 + COMPANION.1);

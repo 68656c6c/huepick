@@ -16,7 +16,10 @@ is set in Atkinson Hyperlegible Next, which ships inside huepick; `--font` or a
 The window has the colour in full: drag or type to change it, press a row of "how
 it looks" to work with the colour that eye sees, copy it in any format, go back
 to the last 12. "pick from screen" gets the window out of the way, and "companion"
-starts a chip that names whatever the pointer passes.
+starts a chip that names whatever the pointer passes. On Linux the
+window opens at the bottom of the screen, clear of a bar there (`--at top` or
+`--at center` for elsewhere); drag it by any bare spot, and it comes back there
+after a pick.
 
 ## Install
 

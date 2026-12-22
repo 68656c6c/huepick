@@ -1,0 +1,45 @@
+# The huepick window
+
+**Why:** the noctalia panel (pick, see and edit a colour, copy it in any
+format) is only there for people who run noctalia. Windows and other Linux
+desktops get the same thing as a window of huepick's own.
+
+**Goals:** the three parts together on both systems: the screen picker, the
+window, the companion. The window looks and behaves as the noctalia panel
+does. A Linux download that needs no Nix.
+
+**Not now:** GNOME and KDE, a tray icon on Linux, any change to Android or the
+noctalia plugin.
+
+## Approaches
+
+1. **Draw it with huepick's own renderer (chosen).** One window, written once
+   in `core`, shown by each platform's own code. Same look as the card, no new
+   dependency; text fields have to be written.
+2. A ready-made toolkit (egui, iced, GTK). Less to write, but a larger program
+   that looks like something else.
+3. Native controls on each system. Two windows to keep alike.
+
+## Parts
+
+- `core/src/panel/`: the window without a display.
+  - `code.rs`: a colour with its opacity, written and read in each format.
+  - `field.rs`: a line of text being edited.
+  - `recent.rs`: the selected colour and the last 12, in the state directory.
+  - `mod.rs`: what is where, and what a press, key or paste does. It answers
+    with what the platform must do: copy, paste, pick, companion, close, move.
+  - `draw.rs`: the picture of it.
+- `src/linux/window.rs`: an xdg toplevel with those pixels, input and clipboard.
+- `src/windows/window.rs`: a layered window, the same way.
+- `huepick window` opens it. Opening it twice brings one window.
+
+## Rules taken from the panel
+
+- A press on a "how it looks" row puts that colour in the fields, another takes
+  it out; the row's button copies without that.
+- The fields show the colour with its opacity. Enter takes what was typed;
+  what cannot be read is put back.
+- The first change after opening puts the colour it opened with in the recent
+  colours; a pick always goes there.
+- "pick from screen" gets the window out of the way and brings it back in its
+  place, picked or not. The pick copies what its card marks.

@@ -83,7 +83,11 @@ static TRAY: Mutex<Option<usize>> = Mutex::new(None);
 
 pub fn run(args: &Args) -> Result<(), String> {
     if let Some(running) = super::find(CLASS) {
-        unsafe { PostMessageW(running, WM_AGAIN, 0, 0) };
+        unsafe {
+            // this start came from the user and may put a window in front; the tray may not by itself
+            AllowSetForegroundWindow(ASFW_ANY);
+            PostMessageW(running, WM_AGAIN, 0, 0)
+        };
         return Ok(());
     }
     super::dpi_aware();

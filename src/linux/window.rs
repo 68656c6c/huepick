@@ -82,7 +82,7 @@ struct App {
     frame_pending: bool,
     redraw: bool,
     away: Option<Away>,
-    companion: Option<Child>,
+    companions: Vec<Child>,
     /// The compositor has what the companion needs.
     can_follow: bool,
     looked: Instant,
@@ -144,7 +144,7 @@ fn show(args: &Args) -> Result<(), String> {
         frame_pending: false,
         redraw: true,
         away: None,
-        companion: None,
+        companions: Vec::new(),
         can_follow,
         looked: Instant::now(),
         forward: crate::forwarded("window"),
@@ -228,30 +228,39 @@ impl App {
     /// Looks whether the companion runs, and for a pick made with a keybind.
     fn look(&mut self) {
         self.looked = Instant::now();
-        if let Some(Ok(Some(status))) = self.companion.as_mut().map(|c| c.try_wait()) {
-            let said = self.companion.take().and_then(|mut c| c.stderr.take()).map(|mut e| std::io::read_to_string(&mut e).unwrap_or_default());
-            if status.code().is_some_and(|c| c == 2) {
-                self.panel.tell(crate::last_line(&said.unwrap_or_default()));
+        let mut failed = false;
+        self.companions.retain_mut(|c| match c.try_wait() {
+            Ok(None) => true,
+            Ok(Some(status)) => {
+                failed |= status.code() == Some(2);
+                false
             }
+            Err(_) => false,
+        });
+        if failed {
+            self.panel.tell("the companion could not run here");
         }
         self.panel.set_companion(self.can_follow.then(|| super::running("companion")));
-        if let Some(recent) = self.recent.changed() {
+        if !self.panel.dragging()
+            && let Some(recent) = self.recent.changed()
+        {
             self.panel.adopt(recent);
         }
     }
 
-    fn spawn(&self, what: &[&str]) -> std::io::Result<Child> {
+    /// A companion outlives the window, and may not be left with a pipe to it.
+    fn spawn(&self, what: &[&str], stderr: Stdio) -> std::io::Result<Child> {
         Command::new(std::env::current_exe()?)
             .args(what)
             .args(&self.forward)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
+            .stderr(stderr)
             .spawn()
     }
 
     fn start_pick(&mut self, qh: &QueueHandle<Self>) {
-        match self.spawn(&["pick", "--autocopy"]) {
+        match self.spawn(&["pick", "--autocopy"], Stdio::piped()) {
             Ok(child) => self.away = Some(Away::Picking(child)),
             Err(e) => {
                 self.panel.tell(&e.to_string());
@@ -289,9 +298,8 @@ impl App {
                 }
                 Action::Pick => {}
                 Action::Companion => {
-                    // the one started before is on its way out, if it is there at all
-                    match self.spawn(&["companion"]) {
-                        Ok(child) => self.companion = Some(child),
+                    match self.spawn(&["companion"], Stdio::null()) {
+                        Ok(child) => self.companions.push(child),
                         Err(e) => self.panel.tell(&e.to_string()),
                     }
                     self.looked = Instant::now() - LOOK + Duration::from_millis(120);

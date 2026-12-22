@@ -203,6 +203,16 @@ impl Panel {
         self.companion = runs;
     }
 
+    /// Whether keys go into a field.
+    pub fn typing(&self) -> bool {
+        matches!(self.focus, Some(Spot::Entry(_)))
+    }
+
+    /// Whether something is being dragged, which is no time to `adopt`.
+    pub fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
     /// Takes over what another huepick saved, a pick most of all.
     pub fn adopt(&mut self, recent: Recent) {
         if recent == self.recent {
@@ -213,9 +223,9 @@ impl Panel {
             self.follow();
             self.chosen = None;
             self.opened = Some(s);
+            self.refill();
         }
         self.recent = recent;
-        self.refill();
         self.dirty = true;
     }
 
@@ -268,6 +278,7 @@ impl Panel {
     }
 
     fn settled(&mut self) -> Vec<Action> {
+        self.selected = self.selected.kept();
         self.recent.selected = Some(self.selected);
         self.refill();
         self.dirty = true;
@@ -292,7 +303,9 @@ impl Panel {
         self.dirty = true;
         let shade = match e {
             Entry::Alpha => {
-                let Some(alpha) = read_alpha(&text) else {
+                // the field shows percent, so a bare 1 is one of them
+                let percent = text.trim().bytes().all(|b| b.is_ascii_digit());
+                let Some(alpha) = read_alpha(&if percent { format!("{text}%") } else { text }) else {
                     self.refill();
                     return Vec::new();
                 };
@@ -611,7 +624,7 @@ mod tests {
     use crate::{colour::NameList, render::Options};
 
     const BLUE: Shade = Shade { rgb: [58, 123, 213], alpha: 1.0 };
-    const RED: Shade = Shade { rgb: [209, 73, 91], alpha: 0.5 };
+    const RED: Shade = Shade { rgb: [209, 73, 91], alpha: 128.0 / 255.0 };
 
     fn panel() -> Panel {
         let opt = Options {
@@ -813,6 +826,36 @@ mod tests {
         p.adopt(other);
         assert!(p.take_dirty());
         assert_eq!(p.shown().rgb, [9, 9, 9]);
+    }
+
+    #[test]
+    fn its_own_save_is_not_taken_for_a_pick() {
+        // every share a person can set comes back from the file as it went in
+        for percent in 0..=100 {
+            let mut p = panel();
+            click(&mut p, Spot::Entry(Entry::Alpha));
+            p.key(Key::SelectAll, false);
+            p.typed(&percent.to_string());
+            p.key(Key::Enter, false);
+            assert_eq!(p.entry_text(Entry::Alpha), format!("{percent}%"));
+            let saved = Recent::from_text(&p.recent.written());
+            assert_eq!(saved, p.recent, "{percent}%");
+            click(&mut p, Spot::Vision(Vision::Protan));
+            p.adopt(saved);
+            assert_eq!(p.chosen, Some(Vision::Protan));
+        }
+    }
+
+    #[test]
+    fn what_is_being_typed_survives_news_of_the_recent_colours() {
+        let mut p = panel();
+        click(&mut p, Spot::Entry(Entry::Main));
+        p.key(Key::SelectAll, false);
+        p.typed("#12");
+        let mut other = p.recent.clone();
+        other.push(Shade::solid([1, 1, 1]));
+        p.adopt(other);
+        assert_eq!((p.field.text().as_str(), p.recent.colours.len()), ("#12", 2));
     }
 
     #[test]

@@ -17,6 +17,12 @@ impl Shade {
         Shade { rgb, alpha: 1.0 }
     }
 
+    /// With the opacity as eight bits hold it, which is how it is saved: a
+    /// colour that comes back from the file is then the same one.
+    pub fn kept(self) -> Shade {
+        Shade { alpha: (self.alpha * 255.0).round() / 255.0, ..self }
+    }
+
     /// Whether there is any opacity to write: one that rounds to all of it is none.
     fn clear(self) -> bool {
         self.alpha < 0.995

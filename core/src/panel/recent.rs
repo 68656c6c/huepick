@@ -23,19 +23,19 @@ fn path() -> Option<PathBuf> {
 impl Recent {
     pub fn push(&mut self, shade: Shade) {
         self.colours.retain(|s| s.rgb != shade.rgb);
-        self.colours.insert(0, shade);
+        self.colours.insert(0, shade.kept());
         self.colours.truncate(KEPT);
     }
 
     /// The selected colour on the first line, the others after it.
-    fn written(&self) -> String {
+    pub(super) fn written(&self) -> String {
         let line = |s: &Shade| s.css(CopyFormat::Hex);
         let first = self.selected.as_ref().map(line).unwrap_or_default();
         std::iter::once(first).chain(self.colours.iter().map(line)).map(|l| l + "\n").collect()
     }
 
     /// Lines that are no colour are passed over.
-    fn from_text(text: &str) -> Recent {
+    pub(super) fn from_text(text: &str) -> Recent {
         let mut lines = text.lines().map(|l| read(l, CopyFormat::Hex));
         let selected = lines.next().flatten();
         let mut recent = Recent { selected, colours: Vec::new() };
@@ -111,7 +111,7 @@ mod tests {
         }
         assert_eq!((r.colours.len(), r.colours[0], r.colours[11]), (KEPT, grey(19), grey(8)));
         r.push(Shade { alpha: 0.5, ..grey(10) });
-        assert_eq!((r.colours.len(), r.colours[0].alpha), (KEPT, 0.5));
+        assert_eq!((r.colours.len(), r.colours[0].alpha), (KEPT, 128.0 / 255.0));
         assert_eq!(r.colours.iter().filter(|s| s.rgb == [10; 3]).count(), 1);
     }
 

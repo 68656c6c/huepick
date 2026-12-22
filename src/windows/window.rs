@@ -81,7 +81,7 @@ struct App {
     tracking: bool,
     last_press: Option<(Instant, (f32, f32))>,
     away: Option<Away>,
-    companion: Option<Child>,
+    companions: Vec<Child>,
     looked: Instant,
     /// The options this was started with, for the picks it starts.
     forward: Vec<String>,
@@ -111,6 +111,10 @@ pub fn run(args: &Args) -> Result<(), String> {
                 SetForegroundWindow(open);
             }
         }
+        return Ok(());
+    }
+    // another one is just starting
+    if !super::first_of("window") {
         return Ok(());
     }
     super::dpi_aware();
@@ -157,7 +161,7 @@ pub fn run(args: &Args) -> Result<(), String> {
         tracking: false,
         last_press: None,
         away: None,
-        companion: None,
+        companions: Vec::new(),
         looked: Instant::now(),
         forward: crate::forwarded("window"),
     };
@@ -304,7 +308,9 @@ impl App {
             }
             WM_CHAR => {
                 // what the keys above gave comes here too, as control characters
-                if let Some(c) = char::from_u32(wp as u32).filter(|c| !c.is_control()) {
+                let held = lp & (1 << 30) != 0;
+                // a held space types spaces, but presses a button once
+                if let Some(c) = char::from_u32(wp as u32).filter(|c| !c.is_control() && !(held && *c == ' ' && !self.panel.typing())) {
                     let then = self.panel.typed(c.encode_utf8(&mut [0; 4]));
                     self.follow(then);
                 }
@@ -357,19 +363,28 @@ impl App {
     /// Looks whether the companion runs, and for a pick made with the hotkey.
     fn look(&mut self) {
         self.looked = Instant::now();
-        if let Some(Ok(Some(status))) = self.companion.as_mut().map(|c| c.try_wait()) {
-            let said = self.companion.take().and_then(|mut c| c.stderr.take()).map(|mut e| std::io::read_to_string(&mut e).unwrap_or_default());
-            if !status.success() {
-                self.panel.tell(crate::last_line(&said.unwrap_or_default()));
+        let mut failed = false;
+        self.companions.retain_mut(|c| match c.try_wait() {
+            Ok(None) => true,
+            Ok(Some(status)) => {
+                failed |= status.code() == Some(2);
+                false
             }
+            Err(_) => false,
+        });
+        if failed {
+            self.panel.tell("the companion could not run here");
         }
         self.panel.set_companion(Some(companion::running()));
-        if let Some(recent) = self.recent.changed() {
+        if !self.panel.dragging()
+            && let Some(recent) = self.recent.changed()
+        {
             self.panel.adopt(recent);
         }
     }
 
-    fn spawn(&self, what: &[&str]) -> std::io::Result<Child> {
+    /// A companion outlives the window, and may not be left with a pipe to it.
+    fn spawn(&self, what: &[&str], stderr: Stdio) -> std::io::Result<Child> {
         // lets the overlay take the foreground, which this window has
         unsafe { AllowSetForegroundWindow(ASFW_ANY) };
         Command::new(std::env::current_exe()?)
@@ -378,12 +393,12 @@ impl App {
             .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
+            .stderr(stderr)
             .spawn()
     }
 
     fn start_pick(&mut self) {
-        match self.spawn(&["pick", "--autocopy"]) {
+        match self.spawn(&["pick", "--autocopy"], Stdio::piped()) {
             Ok(child) => self.away = Some(Away::Picking(child)),
             Err(e) => {
                 self.panel.tell(&e.to_string());
@@ -420,6 +435,8 @@ impl App {
                 Action::Pick if self.away.is_none() => {
                     unsafe {
                         ReleaseCapture();
+                        // while this window still has the foreground to give away
+                        AllowSetForegroundWindow(ASFW_ANY);
                         ShowWindow(self.hwnd, SW_HIDE);
                         // the desktop as it is without the window
                         DwmFlush();
@@ -428,8 +445,8 @@ impl App {
                 }
                 Action::Pick => {}
                 Action::Companion => {
-                    match self.spawn(&["companion"]) {
-                        Ok(child) => self.companion = Some(child),
+                    match self.spawn(&["companion"], Stdio::null()) {
+                        Ok(child) => self.companions.push(child),
                         Err(e) => self.panel.tell(&e.to_string()),
                     }
                     self.looked = Instant::now() - LOOK + Duration::from_millis(150);

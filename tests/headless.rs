@@ -477,3 +477,59 @@ fn the_window_starts_the_companion_and_stops_it() {
     w.child.kill().unwrap();
     w.child.wait().unwrap();
 }
+
+#[test]
+fn a_release_without_a_press_picks_nothing() {
+    let Some(desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    // held down before the picker is up, as on the button that starts it
+    pointer.move_to(700, 400);
+    pointer.button(LEFT, true);
+    let mut child = desk.huepick(&[]);
+    std::thread::sleep(Duration::from_millis(1500));
+    pointer.button(LEFT, false);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(child.try_wait().unwrap().is_none(), "it picked by itself");
+    desk.hover(&mut child, &mut pointer, 700, 400);
+    pointer.button(LEFT, true);
+    pointer.button(LEFT, false);
+    assert!(close(picked(&finished(child)), pixel(&desk.card, 700, 400)));
+}
+
+#[test]
+fn the_companion_outlives_the_window_that_started_it() {
+    let second = format!("output HEADLESS-1 position 0 0\noutput HEADLESS-2 resolution 1280x{} scale 1 position {} 0", SIZE.1, SIZE.0);
+    let Some(desk) = Desk::with(&second, 2, (SIZE.0 + 1280, SIZE.1), 1) else { return };
+    let mut pointer = desk.pointer();
+    std::fs::write(desk.dir.join("state/huepick/colours"), "#E0845B\n").unwrap();
+    pointer.move_to(900, 500);
+    let mut w = desk.huepick(&["window"]);
+    let at = until("the window on one of the screens", || {
+        let s = desk.shot()?;
+        [(SIZE.0 - 812) / 2, SIZE.0 + (1280 - 812) / 2]
+            .into_iter()
+            .map(|x| (x, (SIZE.1 - 470) / 2))
+            .find(|a| pixel(&s, a.0 + SWATCH.0, a.1 + SWATCH.1) == [0xe0, 0x84, 0x5b])
+    });
+    pointer.move_to(at.0 + COMPANION.0, at.1 + COMPANION.1);
+    std::thread::sleep(Duration::from_millis(100));
+    pointer.button(LEFT, true);
+    pointer.button(LEFT, false);
+    let pid = desk.dir.join("huepick-companion.pid");
+    until("the companion", || pid.exists().then_some(()));
+    std::thread::sleep(Duration::from_millis(700));
+    w.kill().unwrap();
+    w.wait().unwrap();
+    // from screen to screen, where it has something to say each time
+    for _ in 0..4 {
+        for x in [500, 2500] {
+            pointer.move_to(x, 300);
+            pointer.move_to(x + 5, 305);
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+    let id: i32 = std::fs::read_to_string(&pid).expect("the companion ended with the window").parse().unwrap();
+    assert_eq!(unsafe { libc::kill(id, 0) }, 0, "the companion ended with the window");
+    assert!(finished(desk.huepick(&["companion"])).status.success());
+    until("the end of the companion", || (!pid.exists()).then_some(()));
+}

@@ -487,6 +487,10 @@ impl PointerHandler for App {
                     if std::mem::take(&mut self.skip_release) {
                         continue;
                     }
+                    // of a press made before the picker was up, on the button that started it
+                    if self.surfs[i].sel.as_ref().is_none_or(|s| s.anchor.is_none()) {
+                        continue;
+                    }
                     if let Some(sel) = &mut self.surfs[i].sel {
                         sel.cursor = pos;
                     }

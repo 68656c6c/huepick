@@ -106,13 +106,14 @@ fn pid_file(role: &str) -> PathBuf {
     dir.join(format!("huepick-{role}.pid"))
 }
 
-fn lock(file: &File) -> bool {
-    unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) == 0 }
+/// `how` is LOCK_EX to hold it, LOCK_SH to look whether it is held.
+fn lock(file: &File, how: libc::c_int) -> bool {
+    unsafe { libc::flock(file.as_raw_fd(), how) == 0 }
 }
 
 /// Whether a huepick runs in `role`.
 fn running(role: &str) -> bool {
-    File::open(pid_file(role)).is_ok_and(|f| !lock(&f))
+    File::open(pid_file(role)).is_ok_and(|f| !lock(&f, libc::LOCK_SH | libc::LOCK_NB))
 }
 
 /// Stops a running huepick in `role`. True when there was one.
@@ -161,7 +162,8 @@ impl Claim {
         let _ = std::fs::remove_file(&file);
         let mark = File::create(&file).ok();
         if let Some(mut m) = mark.as_ref() {
-            lock(m);
+            // waits for whoever is just looking
+            lock(m, libc::LOCK_EX);
             let _ = m.write_all(std::process::id().to_string().as_bytes());
         }
         if let Ok(path) = CString::new(file.as_os_str().as_bytes()) {

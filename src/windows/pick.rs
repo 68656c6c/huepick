@@ -267,6 +267,10 @@ impl State {
                 if std::mem::take(&mut self.skip_release) {
                     return Some(0);
                 }
+                // of a press made before the picker was up, on the button that started it
+                if self.wins[i].sel.as_ref().is_none_or(|s| s.anchor.is_none()) {
+                    return Some(0);
+                }
                 let p = point(lp);
                 if let Some(sel) = &mut self.wins[i].sel {
                     sel.cursor = p;
@@ -328,7 +332,8 @@ impl State {
                             self.invalidate(j);
                         }
                     }
-                    VK_RETURN | VK_SPACE => {
+                    // not one held since before the picker was up
+                    VK_RETURN | VK_SPACE if lp & (1 << 30) == 0 => {
                         if let Some(j) = self.wins.iter().position(|w| w.sel.is_some()) {
                             self.finish(j);
                         }

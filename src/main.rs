@@ -239,15 +239,16 @@ fn main() -> ExitCode {
         _ => match platform::pick(&args) {
             Ok(Some((c, format))) => {
                 panel::recent::picked(c);
-                if args.autocopy {
-                    if let Err(e) = platform::copy(&format.value(c)) {
-                        eprintln!("huepick: {e}");
-                    }
-                }
+                let copied = if args.autocopy { platform::copy(&format.value(c)) } else { Ok(()) };
                 if args.json {
                     println!("{}", colour::picked_json(c, args.list, args.severity, format));
                 } else {
                     println!("{}", colour::hex(c));
+                }
+                if let Err(e) = copied {
+                    // 3: picked, but not copied
+                    eprintln!("huepick: {e}");
+                    return ExitCode::from(3);
                 }
                 Ok(())
             }

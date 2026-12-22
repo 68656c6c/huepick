@@ -50,6 +50,10 @@
               ]
             }
             install -Dm644 theme.conf.template $out/share/huepick/theme.conf.template
+            id=io.github._68656c6c.huepick
+            install -Dm644 packaging/linux/$id.desktop -t $out/share/applications
+            install -Dm644 packaging/linux/$id.metainfo.xml -t $out/share/metainfo
+            install -Dm644 packaging/linux/$id.svg -t $out/share/icons/hicolor/scalable/apps
             mkdir -p $out/share/noctalia-plugins
             cp -r plugin/. $out/share/noctalia-plugins/
           '';
@@ -79,6 +83,8 @@
               ${huepick}/bin/huepick chip '#a1873a' $out/chip.png \
                 --theme ${./examples/theme.conf} --font "Atkinson Hyperlegible Next"
               ${huepick}/bin/huepick keycard $out/keys.png \
+                --theme ${./examples/theme.conf} --font "Atkinson Hyperlegible Next"
+              ${huepick}/bin/huepick panel '#e0845b' $out/window.png \
                 --theme ${./examples/theme.conf} --font "Atkinson Hyperlegible Next"
             '';
       });

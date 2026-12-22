@@ -118,7 +118,7 @@ struct App {
 }
 
 pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
-    if super::running("pick").is_some() {
+    if super::running("pick") {
         return Ok(None);
     }
     let _claim = super::Claim::take("pick");
@@ -126,7 +126,7 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
     let (globals, mut queue) = registry_queue_init(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
     let compositor = CompositorState::bind(&globals, &qh).map_err(|_| "no wl_compositor")?;
-    let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| "compositor has no layer shell")?;
+    let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| super::missing("layer shell"))?;
     let shm = Shm::bind(&globals, &qh).map_err(|_| "no wl_shm")?;
     let viewporter = SimpleGlobal::<WpViewporter, 1>::bind(&globals, &qh).map_err(|_| "no wp_viewporter")?;
 

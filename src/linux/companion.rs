@@ -155,14 +155,14 @@ fn run(args: &Args) -> Result<(), String> {
     let (globals, mut queue) = registry_queue_init(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
     let compositor = CompositorState::bind(&globals, &qh).map_err(|_| "no wl_compositor")?;
-    let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| "compositor has no layer shell")?;
+    let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| super::missing("layer shell"))?;
     let shm = Shm::bind(&globals, &qh).map_err(|_| "no wl_shm")?;
     let screencopy: ZwlrScreencopyManagerV1 =
-        globals.bind(&qh, 3..=3, ()).map_err(|_| "compositor has no wlr-screencopy v3")?;
+        globals.bind(&qh, 3..=3, ()).map_err(|_| super::missing("wlr-screencopy v3"))?;
     let sources: ExtOutputImageCaptureSourceManagerV1 =
-        globals.bind(&qh, 1..=1, ()).map_err(|_| "compositor has no ext-image-capture-source")?;
+        globals.bind(&qh, 1..=1, ()).map_err(|_| super::missing("ext-image-capture-source"))?;
     let copy: ExtImageCopyCaptureManagerV1 =
-        globals.bind(&qh, 1..=1, ()).map_err(|_| "compositor has no ext-image-copy-capture")?;
+        globals.bind(&qh, 1..=1, ()).map_err(|_| super::missing("ext-image-copy-capture"))?;
 
     let theme = Theme::load(args.theme.clone(), args.font.clone());
     let fonts = Fonts::load(theme.font_family.as_deref(), find_font);

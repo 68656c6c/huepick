@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=huepick
+GenericName=Colour picker
+Comment=Pick a colour from the screen, see its name and copy it in any format
+Exec=huepick window
+Icon=io.github._68656c6c.huepick
+Categories=Graphics;Utility;
+Keywords=color;colour;picker;hex;rgb;hsl;oklch;eyedropper;
+StartupWMClass=io.github._68656c6c.huepick
+Actions=pick;companion;
+
+[Desktop Action pick]
+Name=Pick a colour
+Exec=huepick pick --autocopy
+
+[Desktop Action companion]
+Name=Companion on or off
+Exec=huepick companion

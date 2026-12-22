@@ -234,7 +234,7 @@ impl App {
                 self.panel.tell(crate::last_line(&said.unwrap_or_default()));
             }
         }
-        self.panel.set_companion(self.can_follow.then(|| super::running("companion").is_some()));
+        self.panel.set_companion(self.can_follow.then(|| super::running("companion")));
         if let Some(recent) = self.recent.changed() {
             self.panel.adopt(recent);
         }

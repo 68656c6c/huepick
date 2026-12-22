@@ -42,6 +42,7 @@ jobs:
           target\release\huepick.exe chip '#a1873a' chip.png
           target\release\huepick.exe demo demo.png
           target\release\huepick.exe keycard keys.png
+          target\release\huepick.exe panel '#e0845b' window.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: huepick-x86_64-windows
@@ -54,6 +55,35 @@ jobs:
             chip.png
             demo.png
             keys.png
+            window.png
+
+  # the Linux downloads, as the release makes them
+  appimage:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # an old glibc, so it runs on any distribution since
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yqq libxkbcommon-dev squashfs-tools
+          rustup update stable --no-self-update
+          cargo build --release --locked --bin huepick
+          bash packaging/linux/appimage.sh target/release/huepick huepick-x86_64.AppImage
+          ./huepick-x86_64.AppImage --appimage-extract-and-run describe '#3a7bd5'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: huepick-x86_64-appimage
+          path: huepick-x86_64.AppImage
+
+  flatpak:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash packaging/linux/flatpak.sh huepick-x86_64.flatpak
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: huepick-x86_64-flatpak
+          path: huepick-x86_64.flatpak
 
   android:
     runs-on: ubuntu-latest

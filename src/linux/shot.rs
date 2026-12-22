@@ -231,7 +231,7 @@ pub fn capture(conn: &Connection, shm: &Shm, outputs: &[(WlOutput, Transform)]) 
             takes.0.push(Take::new(ask, *transform));
         }
     } else {
-        return Err("the compositor has no way to copy the screen (wlr-screencopy or ext-image-copy-capture)".into());
+        return Err(super::missing("wlr-screencopy or ext-image-copy-capture"));
     }
     while takes.0.iter().any(|t| t.end.is_none()) {
         super::events::wait(&mut queue, &mut takes, None)?;

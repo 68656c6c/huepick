@@ -45,3 +45,14 @@ noctalia plugin.
   Windows that is where it was; on Wayland the compositor decides, which is the
   middle. (An invisible window would keep its place, but Hyprland blurs what is
   behind one, and the pick would be of that.) The pick copies what its card marks.
+
+## The Linux download
+
+A Flatpak was wanted. sway, Hyprland and Umbriel (tried 2026-12-22) keep layer
+shell, screen capture and clipboard control from one, and Flatpak hides the
+ordinary Wayland socket even from an app that asks for it. Only Umbriel has a
+rule to let one through. So there are two: an AppImage that works everywhere,
+and the Flatpak for where such a rule can be written.
+
+In a Flatpak each start has its own process numbers, so a huepick that runs is
+known by the lock on its pid file, and is stopped by taking that file away.

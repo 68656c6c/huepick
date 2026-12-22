@@ -3,6 +3,7 @@ mod companion;
 mod keys;
 mod pick;
 mod tray;
+mod window;
 
 use std::{
     mem::{size_of, zeroed},
@@ -36,6 +37,7 @@ pub use keys::run as keys;
 pub use tray::HOTKEYS as KEYS;
 pub use pick::run as pick;
 pub use tray::run as tray;
+pub use window::run as window;
 
 const CF_UNICODETEXT: u32 = 13;
 
@@ -155,7 +157,7 @@ pub fn base_theme() -> Theme {
     t
 }
 
-pub fn copy(text: &str) {
+pub fn copy(text: &str) -> Result<(), String> {
     let w = wide(text);
     unsafe {
         // SetClipboardData fails while the clipboard has no owner window
@@ -173,22 +175,32 @@ pub fn copy(text: &str) {
             instance(),
             null(),
         );
-        if OpenClipboard(owner) == 0 {
+        // another program may be looking at it just now
+        let open = (0..10).any(|i| {
+            if i > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            OpenClipboard(owner) != 0
+        });
+        if !open {
             DestroyWindow(owner);
-            return;
+            return Err("another program holds the clipboard".into());
         }
         EmptyClipboard();
+        let mut copied = false;
         let mem = GlobalAlloc(GMEM_MOVEABLE, w.len() * 2);
         let p = GlobalLock(mem) as *mut u16;
         if !p.is_null() {
             std::ptr::copy_nonoverlapping(w.as_ptr(), p, w.len());
             GlobalUnlock(mem);
-            if SetClipboardData(CF_UNICODETEXT, mem).is_null() {
+            copied = !SetClipboardData(CF_UNICODETEXT, mem).is_null();
+            if !copied {
                 GlobalFree(mem);
             }
         }
         CloseClipboard();
         DestroyWindow(owner);
+        if copied { Ok(()) } else { Err("Windows did not take the copy".into()) }
     }
 }
 

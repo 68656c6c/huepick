@@ -8,7 +8,7 @@ pub(super) fn swatch(pm: &mut PixmapMut, x: f32, y: f32, s: f32, r: f32, c: [u8;
     stroke_round(pm, x, y, s, s, r, u.max(1.0), theme.outline, 1.0);
 }
 
-pub(super) fn vision_name(v: Vision) -> &'static str {
+pub(crate) fn vision_name(v: Vision) -> &'static str {
     match v {
         Vision::Normal => "normal vision",
         Vision::Protan => "protan, red-weak",

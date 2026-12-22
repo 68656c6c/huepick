@@ -366,3 +366,241 @@ fn a_screen_plugged_in_meanwhile_is_covered_too() {
     pointer.button(LEFT, false);
     picked(&finished(child));
 }
+
+/// huepick's window on a desk, found by its colours: the top left corner of
+/// the panel, and what is where on it as core/src/panel has it.
+struct Window {
+    child: Child,
+    at: (u32, u32),
+}
+
+const PICK: (u32, u32) = (640, 30);
+const COMPANION: (u32, u32) = (500, 30);
+const COPY_RGB: (u32, u32) = (782, 363);
+const TRITAN: (u32, u32) = (600, 221);
+const COPY_MAIN: (u32, u32) = (395, 371);
+const SWATCH: (u32, u32) = (35, 372);
+
+impl Window {
+    fn open(desk: &Desk, colour: &str) -> Window {
+        std::fs::write(desk.dir.join("state/huepick/colours"), format!("{colour}\n")).unwrap();
+        let child = desk.huepick(&["window"]);
+        let ours = parse_hex(colour).unwrap();
+        // in the middle of the bottom edge, a little off it
+        let at = ((SIZE.0 - 812) / 2, SIZE.1 - 470 - 8);
+        let w = Window { child, at };
+        until("the window", || w.swatch(desk).filter(|c| *c == ours));
+        w
+    }
+
+    fn swatch(&self, desk: &Desk) -> Option<[u8; 3]> {
+        desk.shot().map(|s| pixel(&s, self.at.0 + SWATCH.0, self.at.1 + SWATCH.1))
+    }
+
+    fn click(&self, pointer: &mut Pointer, (x, y): (u32, u32)) {
+        pointer.move_to(self.at.0 + x, self.at.1 + y);
+        std::thread::sleep(Duration::from_millis(100));
+        pointer.button(LEFT, true);
+        pointer.button(LEFT, false);
+    }
+}
+
+/// What is on the desk's clipboard.
+fn clipboard(desk: &Desk) -> Option<String> {
+    let out = finished(desk.huepick(&["clip", "read"]));
+    out.status.success().then(|| String::from_utf8(out.stdout).unwrap())
+}
+
+#[test]
+fn the_window_copies_what_its_buttons_say_and_leaves_it_there() {
+    let Some(desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    let mut w = Window::open(&desk, "#E0845B");
+    w.click(&mut pointer, COPY_RGB);
+    until("the copy", || clipboard(&desk).filter(|c| c == "rgb(224, 132, 91)"));
+    // a row puts its colour in the fields, and copies nothing by itself
+    w.click(&mut pointer, TRITAN);
+    until("the colour of the row", || w.swatch(&desk).filter(|c| *c == [0xf3, 0x73, 0x7a]));
+    assert_eq!(clipboard(&desk).as_deref(), Some("rgb(224, 132, 91)"));
+    w.click(&mut pointer, COPY_MAIN);
+    until("the second copy", || clipboard(&desk).filter(|c| c == "#F3737A"));
+    // run again it closes, and what was copied outlives it
+    assert!(finished(desk.huepick(&["window"])).status.success());
+    until("the end of the window", || w.child.try_wait().unwrap());
+    assert_eq!(clipboard(&desk).as_deref(), Some("#F3737A"));
+}
+
+#[test]
+fn a_pick_from_the_window_sees_behind_it_and_brings_it_back() {
+    let Some(desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    let mut w = Window::open(&desk, "#E0845B");
+    // where the window's own swatch is, so a window in the picture would show
+    let under = (w.at.0 + SWATCH.0, w.at.1 + SWATCH.1);
+    let behind = pixel(&desk.card, under.0, under.1);
+    w.click(&mut pointer, PICK);
+    let pid = desk.dir.join("huepick-pick.pid");
+    until("the pick", || pid.exists().then_some(()));
+    until("the picker's card", || {
+        pointer.move_to(under.0 - 1, under.1);
+        pointer.move_to(under.0, under.1);
+        let s = desk.shot()?;
+        (!close(pixel(&s, 5, 5), pixel(&desk.card, 5, 5))).then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    pointer.button(LEFT, true);
+    pointer.button(LEFT, false);
+    until("the window with the pick", || w.swatch(&desk).filter(|c| close(*c, behind)));
+    until("the end of the pick", || (!pid.exists()).then_some(()));
+    let kept = std::fs::read_to_string(desk.dir.join("state/huepick/colours")).unwrap();
+    assert!(close(parse_hex(kept.lines().next().unwrap()).unwrap(), behind), "{kept}");
+    assert!(close(parse_hex(clipboard(&desk).unwrap().trim()).unwrap(), behind));
+    // and it takes presses again
+    w.click(&mut pointer, TRITAN);
+    w.click(&mut pointer, COPY_RGB);
+    until("a copy after the pick", || clipboard(&desk).filter(|c| c.starts_with("rgb(")));
+    w.child.kill().unwrap();
+    w.child.wait().unwrap();
+}
+
+#[test]
+fn the_window_is_dragged_and_comes_back_there_after_a_pick() {
+    let Some(desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    let mut w = Window::open(&desk, "#E0845B");
+    let bare = (300, 30);
+    let from = (w.at.0 + bare.0, w.at.1 + bare.1);
+    pointer.move_to(from.0, from.1);
+    std::thread::sleep(Duration::from_millis(100));
+    pointer.button(LEFT, true);
+    for i in 1..=30 {
+        pointer.move_to(from.0 - 10 * i, from.1 - 8 * i);
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    // it has caught up once the pointer rests
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(60));
+        pointer.move_to(from.0 - 300, from.1 - 240);
+    }
+    pointer.button(LEFT, false);
+    w.at = (w.at.0 - 300, w.at.1 - 240);
+    until("the window where it was dragged", || w.swatch(&desk).filter(|c| *c == [0xe0, 0x84, 0x5b]));
+    // its edge too, to the pixel
+    let s = desk.shot().unwrap();
+    let (x, y) = (w.at.0, w.at.1 + 200);
+    assert!(close(pixel(&s, x - 1, y), pixel(&desk.card, x - 1, y)) && !close(pixel(&s, x + 2, y), pixel(&desk.card, x + 2, y)));
+    w.click(&mut pointer, PICK);
+    let pid = desk.dir.join("huepick-pick.pid");
+    until("the pick", || pid.exists().then_some(()));
+    until("the picker's card", || {
+        pointer.move_to(1199, 200);
+        pointer.move_to(1200, 200);
+        let s = desk.shot()?;
+        (!close(pixel(&s, 5, 5), pixel(&desk.card, 5, 5))).then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    pointer.button(RIGHT, true);
+    pointer.button(RIGHT, false);
+    until("the end of the pick", || (!pid.exists()).then_some(()));
+    until("the window back in its place", || w.swatch(&desk).filter(|c| *c == [0xe0, 0x84, 0x5b]));
+    w.child.kill().unwrap();
+    w.child.wait().unwrap();
+}
+
+#[test]
+fn the_window_starts_the_companion_and_stops_it() {
+    let Some(desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    let mut w = Window::open(&desk, "#E0845B");
+    let pid = desk.dir.join("huepick-companion.pid");
+    w.click(&mut pointer, COMPANION);
+    until("the companion", || pid.exists().then_some(()));
+    std::thread::sleep(Duration::from_millis(700));
+    w.click(&mut pointer, COMPANION);
+    until("the end of the companion", || (!pid.exists()).then_some(()));
+    w.child.kill().unwrap();
+    w.child.wait().unwrap();
+}
+
+#[test]
+fn a_release_without_a_press_picks_nothing() {
+    let Some(desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    // held down before the picker is up, as on the button that starts it
+    pointer.move_to(700, 400);
+    pointer.button(LEFT, true);
+    let mut child = desk.huepick(&[]);
+    std::thread::sleep(Duration::from_millis(1500));
+    pointer.button(LEFT, false);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(child.try_wait().unwrap().is_none(), "it picked by itself");
+    desk.hover(&mut child, &mut pointer, 700, 400);
+    pointer.button(LEFT, true);
+    pointer.button(LEFT, false);
+    assert!(close(picked(&finished(child)), pixel(&desk.card, 700, 400)));
+}
+
+#[test]
+fn the_companion_outlives_the_window_that_started_it() {
+    let second = format!("output HEADLESS-1 position 0 0\noutput HEADLESS-2 resolution 1280x{} scale 1 position {} 0", SIZE.1, SIZE.0);
+    let Some(desk) = Desk::with(&second, 2, (SIZE.0 + 1280, SIZE.1), 1) else { return };
+    let mut pointer = desk.pointer();
+    std::fs::write(desk.dir.join("state/huepick/colours"), "#E0845B\n").unwrap();
+    pointer.move_to(900, 500);
+    let mut w = desk.huepick(&["window"]);
+    let at = until("the window on one of the screens", || {
+        let s = desk.shot()?;
+        [(SIZE.0 - 812) / 2, SIZE.0 + (1280 - 812) / 2]
+            .into_iter()
+            .map(|x| (x, SIZE.1 - 470 - 8))
+            .find(|a| pixel(&s, a.0 + SWATCH.0, a.1 + SWATCH.1) == [0xe0, 0x84, 0x5b])
+    });
+    pointer.move_to(at.0 + COMPANION.0, at.1 + COMPANION.1);
+    std::thread::sleep(Duration::from_millis(100));
+    pointer.button(LEFT, true);
+    pointer.button(LEFT, false);
+    let pid = desk.dir.join("huepick-companion.pid");
+    until("the companion", || pid.exists().then_some(()));
+    std::thread::sleep(Duration::from_millis(700));
+    w.kill().unwrap();
+    w.wait().unwrap();
+    // from screen to screen, where it has something to say each time
+    for _ in 0..4 {
+        for x in [500, 2500] {
+            pointer.move_to(x, 300);
+            pointer.move_to(x + 5, 305);
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+    let id: i32 = std::fs::read_to_string(&pid).expect("the companion ended with the window").parse().unwrap();
+    assert_eq!(unsafe { libc::kill(id, 0) }, 0, "the companion ended with the window");
+    assert!(finished(desk.huepick(&["companion"])).status.success());
+    until("the end of the companion", || (!pid.exists()).then_some(()));
+}
+
+#[test]
+fn a_pick_in_a_sandbox_is_copied_before_it_ends() {
+    let Some(desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    std::fs::create_dir_all(desk.dir.join("app/a.sandbox")).unwrap();
+    let start = |args: &[&str]| {
+        let mut c = desk.command(env!("CARGO_BIN_EXE_huepick"));
+        c.env("FLATPAK_ID", "a.sandbox").env("PATH", desk.dir.join("bin")).args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+        c.spawn().unwrap()
+    };
+    // the end of a pick races with the look at its pid file, so more than once
+    for x in (300..1500).step_by(150) {
+        let mut child = start(&["pick", "--autocopy"]);
+        desk.hover(&mut child, &mut pointer, x, 400);
+        pointer.button(LEFT, true);
+        pointer.button(LEFT, false);
+        let hex = picked(&finished(child));
+        assert_eq!(clipboard(&desk).and_then(|c| parse_hex(&c)), Some(hex), "at {x}");
+    }
+    // and one start stops another, whose process it cannot know
+    let mut first = start(&["keys"]);
+    let pid = desk.dir.join("app/a.sandbox/huepick-keys.pid");
+    until("the key card", || pid.exists().then_some(()));
+    assert!(finished(start(&["keys"])).status.success());
+    until("the end of the key card", || first.try_wait().unwrap());
+}

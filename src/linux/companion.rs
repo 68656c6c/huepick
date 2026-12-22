@@ -3,10 +3,7 @@
 //! ext-image-copy-capture cursor session, the pixel from a 1×1 wlr-screencopy
 //! region, so nothing larger than a pixel is copied per update.
 
-use std::{
-    os::fd::AsRawFd,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData},
@@ -158,14 +155,14 @@ fn run(args: &Args) -> Result<(), String> {
     let (globals, mut queue) = registry_queue_init(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
     let compositor = CompositorState::bind(&globals, &qh).map_err(|_| "no wl_compositor")?;
-    let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| "compositor has no layer shell")?;
+    let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| super::missing("layer shell"))?;
     let shm = Shm::bind(&globals, &qh).map_err(|_| "no wl_shm")?;
     let screencopy: ZwlrScreencopyManagerV1 =
-        globals.bind(&qh, 3..=3, ()).map_err(|_| "compositor has no wlr-screencopy v3")?;
+        globals.bind(&qh, 3..=3, ()).map_err(|_| super::missing("wlr-screencopy v3"))?;
     let sources: ExtOutputImageCaptureSourceManagerV1 =
-        globals.bind(&qh, 1..=1, ()).map_err(|_| "compositor has no ext-image-capture-source")?;
+        globals.bind(&qh, 1..=1, ()).map_err(|_| super::missing("ext-image-capture-source"))?;
     let copy: ExtImageCopyCaptureManagerV1 =
-        globals.bind(&qh, 1..=1, ()).map_err(|_| "compositor has no ext-image-copy-capture")?;
+        globals.bind(&qh, 1..=1, ()).map_err(|_| super::missing("ext-image-copy-capture"))?;
 
     let theme = Theme::load(args.theme.clone(), args.font.clone());
     let fonts = Fonts::load(theme.font_family.as_deref(), find_font);
@@ -248,9 +245,6 @@ fn run(args: &Args) -> Result<(), String> {
     let started = Instant::now();
 
     while !app.exit {
-        queue.flush().map_err(|e| e.to_string())?;
-        queue.dispatch_pending(&mut app).map_err(|e| e.to_string())?;
-        let Some(guard) = queue.prepare_read() else { continue };
         let mut wait = REFRESH.saturating_sub(app.last_read.elapsed());
         if let Some(s) = app.settle {
             wait = wait.min(s.saturating_duration_since(Instant::now()));
@@ -260,13 +254,7 @@ fn run(args: &Args) -> Result<(), String> {
                 wait = wait.min(d.saturating_duration_since(Instant::now()));
             }
         }
-        let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        let n = unsafe { libc::poll(&mut pfd, 1, wait.as_millis() as i32) };
-        if n > 0 {
-            guard.read().map_err(|e| e.to_string())?;
-        } else {
-            drop(guard);
-        }
+        super::events::wait(&mut queue, &mut app, Some(wait))?;
         if app.last_read.elapsed() >= REFRESH {
             app.capture(&qh, true);
         }

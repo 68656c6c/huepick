@@ -75,7 +75,7 @@ pub fn run(args: &Args) -> Result<(), String> {
     let (globals, mut queue) = registry_queue_init(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
     let compositor = CompositorState::bind(&globals, &qh).map_err(|_| "no wl_compositor")?;
-    let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| "compositor has no layer shell")?;
+    let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| super::missing("layer shell"))?;
     let shm = Shm::bind(&globals, &qh).map_err(|_| "no wl_shm")?;
     let (theme, fonts) = crate::theme_and_fonts(args);
 
@@ -110,7 +110,7 @@ pub fn run(args: &Args) -> Result<(), String> {
         exit: false,
     };
     while !app.exit {
-        queue.blocking_dispatch(&mut app).map_err(|e| e.to_string())?;
+        super::events::wait(&mut queue, &mut app, None)?;
     }
     Ok(())
 }

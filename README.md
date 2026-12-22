@@ -11,7 +11,55 @@ greyscale eyes see it. Alt shows the whole screen through each of those. Text
 is set in Atkinson Hyperlegible Next, which ships inside huepick; `--font` or a
 `font =` line in the theme file picks another.
 
+![the huepick window](docs/window.png)
+
+The window has the colour in full: drag or type to change it, press a row of "how
+it looks" to work with the colour that eye sees, copy it in any format, go back
+to the last 12. "pick from screen" gets the window out of the way, and "companion"
+starts a chip that names whatever the pointer passes. On Linux the
+window opens at the bottom of the screen, clear of a bar there (`--at top` or
+`--at center` for elsewhere); drag it by any bare spot, and it comes back there
+after a pick.
+
 ## Install
+
+On Linux it needs a compositor with wlr-layer-shell and, to see the screen,
+wlr-screencopy or ext-image-copy-capture (niri, sway, Umbriel, Hyprland);
+companion mode needs both of those. GNOME and KDE do not have them. No other
+program is run to take the picture.
+
+### AppImage
+
+Each release has an `.AppImage`: one file, for any distribution of 2022 or
+later. Make it executable and open it for the window; from a terminal or a
+keybind it takes the commands below.
+
+### Flatpak
+
+Each release has a `.flatpak` too:
+
+```
+flatpak install --user huepick-<version>-x86_64.flatpak
+```
+
+Compositors keep the screen from a Flatpak. In sway and Hyprland nothing lets one
+through, so there it can edit colours but not pick or copy: take the AppImage.
+Umbriel lets it through with this in its config:
+
+```toml
+[[security_context_rule]]
+match.sandbox_engine = 'org\.flatpak'
+match.app_id = 'io\.github\._68656c6c\.huepick'
+allow_globals = [
+  "zwlr_layer_shell_v1",
+  "zwlr_screencopy_manager_v1",
+  "ext_image_copy_capture_manager_v1",
+  "ext_output_image_capture_source_manager_v1",
+  "ext_data_control_manager_v1",
+]
+```
+
+### Nix
 
 ```nix
 inputs.huepick = {
@@ -21,10 +69,7 @@ inputs.huepick = {
 ```
 
 Then add `inputs.huepick.packages.${system}.default` to your packages, or try
-it with `nix run github:68656c6c/huepick`. Needs a compositor with
-wlr-layer-shell and, to see the screen, wlr-screencopy or
-ext-image-copy-capture (niri, sway, Umbriel, Hyprland); companion mode needs
-both of those. No other program is run to take the picture.
+it with `nix run github:68656c6c/huepick`.
 
 ## Use
 
@@ -32,6 +77,7 @@ both of those. No other program is run to take the picture.
 huepick                      # pick, print the hex
 huepick --json -a            # print JSON, copy as the card marks it
 huepick describe '#3a7bd5'   # describe without picking
+huepick window               # the window; run again to close it
 huepick companion            # toggle a chip by the pointer that names the colour under it
 ```
 
@@ -42,8 +88,9 @@ card on its own; drag it anywhere, close it with Esc or its ×.
 
 ## Windows
 
-Each release has one `.exe`. Double click it for a tray icon: win+alt+c picks
-and copies, win+alt+n toggles the companion, and its menu can start it with
+Each release has one `.exe`. Double click it for the window and a tray
+icon that opens it again. win+alt+c picks and copies without the window,
+win+alt+n toggles the companion, and the tray menu can start huepick with
 Windows. From a terminal it takes the commands above. The card takes the accent
 colour and light or dark mode from Windows; `%APPDATA%\huepick\theme.conf`
 overrides them. Check a download against `SHA256SUMS`, or that this repo's CI
@@ -88,5 +135,6 @@ shell's colours. A pick from it copies the format its card marks.
 ## Note
 
 huepick was largely written with AI assistance (vibe coded). It has been tested
-by hand on Linux (niri and Umbriel) and on Windows. The Android app has been
-run on an emulator only.
+by hand on Linux (niri and Umbriel) and on Windows, but the window that 0.5.0
+added is untested on Windows for now. The Android app has been run on an
+emulator only.

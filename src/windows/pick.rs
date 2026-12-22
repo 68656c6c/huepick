@@ -23,7 +23,7 @@ use windows_sys::Win32::{
     UI::{
         Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE, VK_MENU, VK_RETURN, VK_SPACE, VK_TAB},
         WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, MSG,
+            ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, MSG,
             PostQuitMessage, SW_SHOW, SetCursor, SetForegroundWindow, ShowWindow, TranslateMessage, WM_CLOSE,
             WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
             WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_CHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
@@ -189,6 +189,8 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
     }
     let st = STATE.with(|s| s.borrow_mut().take());
     super::debug_objects("picker done");
+    // to the window that started this pick
+    unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     for h in hwnds {
         unsafe { DestroyWindow(h) };
     }
@@ -265,6 +267,10 @@ impl State {
                 if std::mem::take(&mut self.skip_release) {
                     return Some(0);
                 }
+                // of a press made before the picker was up, on the button that started it
+                if self.wins[i].sel.as_ref().is_none_or(|s| s.anchor.is_none()) {
+                    return Some(0);
+                }
                 let p = point(lp);
                 if let Some(sel) = &mut self.wins[i].sel {
                     sel.cursor = p;
@@ -326,7 +332,8 @@ impl State {
                             self.invalidate(j);
                         }
                     }
-                    VK_RETURN | VK_SPACE => {
+                    // not one held since before the picker was up
+                    VK_RETURN | VK_SPACE if lp & (1 << 30) == 0 => {
                         if let Some(j) = self.wins.iter().position(|w| w.sel.is_some()) {
                             self.finish(j);
                         }

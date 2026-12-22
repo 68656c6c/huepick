@@ -1,7 +1,7 @@
 //! A virtual pointer driven from stdin, to try the picker on a headless
 //! compositor (sway with WLR_BACKENDS=headless) where there is no mouse:
-//! `m x y` moves on a 1920 by 1080 output, `b code 1|0` presses or releases a
-//! button (272 left, 273 right), `a n` scrolls, `w ms` waits, `g file` takes
+//! `m x y` moves on a 1920 by 1080 output, `r x y` by that much,
+//! `b code 1|0` presses or releases a button (272 left, 273 right), `a n` scrolls, `w ms` waits, `g file` takes
 //! a screenshot with grim, `k text` types with wlrctl. The end-to-end tests
 //! use the same pointer.
 
@@ -80,6 +80,12 @@ pub mod linux {
             self.sent();
         }
 
+        /// As a mouse does, which knows no positions.
+        pub fn move_by(&mut self, x: f64, y: f64) {
+            self.pointer.motion(self.time, x, y);
+            self.sent();
+        }
+
         pub fn button(&mut self, code: u32, down: bool) {
             self.pointer.button(self.time, code, if down { ButtonState::Pressed } else { ButtonState::Released });
             self.sent();
@@ -98,6 +104,7 @@ pub mod linux {
             let f: Vec<&str> = line.split_whitespace().collect();
             match f.as_slice() {
                 ["m", x, y] => p.move_to(x.parse().unwrap(), y.parse().unwrap()),
+                ["r", x, y] => p.move_by(x.parse().unwrap(), y.parse().unwrap()),
                 ["b", code, down] => p.button(code.parse().unwrap(), *down == "1"),
                 ["a", v] => p.scroll(v.parse().unwrap()),
                 ["w", ms] => std::thread::sleep(Duration::from_millis(ms.parse().unwrap())),

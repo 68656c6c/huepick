@@ -1,0 +1,35 @@
+# flatpak-builder --user --install --force-clean build packaging/linux/io.github._68656c6c.huepick.yml
+id: io.github._68656c6c.huepick
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: huepick
+finish-args:
+  - --socket=wayland
+  # theme.conf, as on the host
+  - --filesystem=xdg-config/huepick:ro
+modules:
+  - name: huepick
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      # cargo fetches what Cargo.lock names
+      build-args:
+        - --share=network
+    build-commands:
+      - cargo build --release --locked --bin huepick
+      - install -Dm755 target/release/huepick -t /app/bin
+      - install -Dm644 packaging/linux/$FLATPAK_ID.desktop -t /app/share/applications
+      - install -Dm644 packaging/linux/$FLATPAK_ID.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 packaging/linux/$FLATPAK_ID.svg -t /app/share/icons/hicolor/scalable/apps
+      - install -Dm644 LICENSE -t /app/share/licenses/$FLATPAK_ID
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - android/app/build
+          - android/.gradle
+          - result

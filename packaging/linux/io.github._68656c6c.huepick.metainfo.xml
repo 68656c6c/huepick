@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github._68656c6c.huepick</id>
+  <name>huepick</name>
+  <summary>Pick a colour and see its name</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github._68656c6c">
+    <name>68656c6c</name>
+  </developer>
+  <description>
+    <p>Pick a pixel or the average of an area from the screen. huepick names the colour, shows how it looks to each type of colour blindness, and copies it as hex, RGB, HSL or OKLCH.</p>
+    <p>A chip that follows the pointer can name every colour it passes. Works on compositors with wlr-layer-shell, such as niri, sway, Umbriel and Hyprland; not on GNOME or KDE.</p>
+  </description>
+  <launchable type="desktop-id">io.github._68656c6c.huepick.desktop</launchable>
+  <url type="homepage">https://github.com/68656c6c/huepick</url>
+  <url type="bugtracker">https://github.com/68656c6c/huepick/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.5.0" date="2026-12-22"/>
+  </releases>
+</component>

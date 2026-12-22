@@ -231,10 +231,10 @@ pub fn capture(conn: &Connection, shm: &Shm, outputs: &[(WlOutput, Transform)]) 
             takes.0.push(Take::new(ask, *transform));
         }
     } else {
-        return Err("the compositor has no way to copy the screen (wlr-screencopy or ext-image-copy-capture)".into());
+        return Err(super::missing("wlr-screencopy or ext-image-copy-capture"));
     }
     while takes.0.iter().any(|t| t.end.is_none()) {
-        queue.blocking_dispatch(&mut takes).map_err(|e| e.to_string())?;
+        super::events::wait(&mut queue, &mut takes, None)?;
         for (i, take) in takes.0.iter_mut().enumerate() {
             take.offer(i, shm, &qh)?;
         }

@@ -118,7 +118,7 @@ struct App {
 }
 
 pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
-    if super::running("pick").is_some() {
+    if super::running("pick") {
         return Ok(None);
     }
     let _claim = super::Claim::take("pick");
@@ -126,7 +126,7 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
     let (globals, mut queue) = registry_queue_init(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
     let compositor = CompositorState::bind(&globals, &qh).map_err(|_| "no wl_compositor")?;
-    let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| "compositor has no layer shell")?;
+    let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| super::missing("layer shell"))?;
     let shm = Shm::bind(&globals, &qh).map_err(|_| "no wl_shm")?;
     let viewporter = SimpleGlobal::<WpViewporter, 1>::bind(&globals, &qh).map_err(|_| "no wp_viewporter")?;
 
@@ -169,7 +169,7 @@ pub fn run(args: &Args) -> Result<Option<([u8; 3], CopyFormat)>, String> {
     app.cover(&conn, &qh, outputs)?;
 
     while !app.exit {
-        queue.blocking_dispatch(&mut app).map_err(|e| e.to_string())?;
+        super::events::wait(&mut queue, &mut app, None)?;
         if !app.fresh.is_empty() {
             // a screen plugged in meanwhile; the pick goes on without it
             // where it cannot be seen
@@ -485,6 +485,10 @@ impl PointerHandler for App {
                 }
                 PointerEventKind::Release { button, .. } if button == BTN_LEFT => {
                     if std::mem::take(&mut self.skip_release) {
+                        continue;
+                    }
+                    // of a press made before the picker was up, on the button that started it
+                    if self.surfs[i].sel.as_ref().is_none_or(|s| s.anchor.is_none()) {
                         continue;
                     }
                     if let Some(sel) = &mut self.surfs[i].sel {

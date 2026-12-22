@@ -14,7 +14,7 @@ use std::{path::PathBuf, process::ExitCode};
 use huepick_core::{
     Pixmap, colour,
     colour::{CopyFormat, NameList, Vision},
-    load_ppm, render, test_shot,
+    load_ppm, panel, render, test_shot,
     theme::{Fonts, Theme},
 };
 
@@ -207,6 +207,7 @@ fn main() -> ExitCode {
         Some("companion") => platform::companion(&args),
         Some("chip") => chip_demo(&args),
         Some("keys") => platform::keys(&args),
+        Some("panel") => panel_demo(&args),
         Some("keycard") => keycard_demo(&args),
         #[cfg(windows)]
         Some("tray") => platform::tray(&args),
@@ -237,6 +238,22 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// `huepick panel <colour> <out.png>`: the window offline, at 2×, for CI previews.
+fn panel_demo(args: &Args) -> Result<(), String> {
+    let c = args.positional.get(1).and_then(|c| colour::parse_hex(c)).ok_or("needs a colour like #3a7bd5")?;
+    let out_path = args.positional.get(2).ok_or("needs an output path")?;
+    let (theme, fonts) = theme_and_fonts(args);
+    let mut recent = panel::recent::Recent { selected: Some(panel::code::Shade::solid(c)), colours: Vec::new() };
+    for v in colour::Vision::ALL {
+        recent.push(panel::code::Shade { rgb: colour::simulate(c, v, args.severity), alpha: if v == Vision::Tritan { 0.5 } else { 1.0 } });
+    }
+    let mut p = panel::Panel::new(theme, fonts, args.options(), recent);
+    p.set_companion(Some(false));
+    let mut out = Pixmap::new((panel::SIZE.0 * 2.0) as u32, (panel::SIZE.1 * 2.0) as u32).unwrap();
+    p.draw(&mut out, 2.0);
+    out.save_png(out_path).map_err(|e| e.to_string())
 }
 
 /// `huepick keycard <out.png>`: the key reference offline, at 2×, for CI previews.

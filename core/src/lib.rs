@@ -4,6 +4,7 @@
 
 pub mod colour;
 pub mod oklab;
+pub mod panel;
 pub mod render;
 pub mod theme;
 

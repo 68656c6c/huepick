@@ -20,6 +20,7 @@ mod sprite;
 mod text;
 
 use self::card::*;
+pub(crate) use self::card::vision_name;
 pub use self::keys::*;
 pub use self::overlay::*;
 pub use self::paint::*;

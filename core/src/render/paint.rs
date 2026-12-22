@@ -4,13 +4,13 @@ use super::*;
 
 /// How strongly a colour of opacity `a` lands on a pixel it covers by `k`,
 /// from 0 to 256.
-pub(super) fn strength(a: f32, k: f32) -> u32 {
+pub(crate) fn strength(a: f32, k: f32) -> u32 {
     ((a * k).clamp(0.0, 1.0) * 256.0 + 0.5) as u32
 }
 
 /// Colour `c` over one premultiplied RGBA pixel, at a strength of 0 to 256.
 #[inline(always)]
-pub(super) fn blend(px: &mut [u8], c: [u8; 3], s: u32) {
+pub(crate) fn blend(px: &mut [u8], c: [u8; 3], s: u32) {
     let inv = 256 - s;
     px[0] = ((c[0] as u32 * s + px[0] as u32 * inv + 128) >> 8) as u8;
     px[1] = ((c[1] as u32 * s + px[1] as u32 * inv + 128) >> 8) as u8;
@@ -39,7 +39,7 @@ pub(super) fn fill_span(row: &mut [u8], c: [u8; 3], s: u32) {
 }
 
 /// A rectangle on whole pixels, its edges rounded to the nearest.
-pub(super) fn fill(pm: &mut PixmapMut, x: f32, y: f32, w: f32, h: f32, c: [u8; 3], a: f32) {
+pub(crate) fn fill(pm: &mut PixmapMut, x: f32, y: f32, w: f32, h: f32, c: [u8; 3], a: f32) {
     if !(w > 0.0 && h > 0.0) {
         return;
     }
@@ -77,7 +77,7 @@ pub(super) fn line(pm: &mut PixmapMut, x0: f32, y0: f32, x1: f32, y1: f32, width
 }
 
 /// A box with rounded corners, for the coverage of the pixels along its edge.
-pub(super) struct RoundBox {
+pub(crate) struct RoundBox {
     cx: f32,
     cy: f32,
     hw: f32,
@@ -86,14 +86,14 @@ pub(super) struct RoundBox {
 }
 
 impl RoundBox {
-    pub(super) fn new(x: f32, y: f32, w: f32, h: f32, r: f32) -> RoundBox {
+    pub(crate) fn new(x: f32, y: f32, w: f32, h: f32, r: f32) -> RoundBox {
         let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
         RoundBox { cx: x + w / 2.0, cy: y + h / 2.0, hw: w / 2.0, hh: h / 2.0, r }
     }
 
     /// How much of pixel (px, py) the box covers, from its distance to the edge.
     #[inline(always)]
-    pub(super) fn cover(&self, px: i32, py: i32) -> f32 {
+    pub(crate) fn cover(&self, px: i32, py: i32) -> f32 {
         let qx = (px as f32 + 0.5 - self.cx).abs() - (self.hw - self.r);
         let qy = (py as f32 + 0.5 - self.cy).abs() - (self.hh - self.r);
         // only inside a corner's square is the distance one to its arc
@@ -167,11 +167,11 @@ pub(super) fn round_shape(pm: &mut PixmapMut, x: f32, y: f32, w: f32, h: f32, r:
     }
 }
 
-pub(super) fn fill_round(pm: &mut PixmapMut, x: f32, y: f32, w: f32, h: f32, r: f32, c: [u8; 3], a: f32) {
+pub(crate) fn fill_round(pm: &mut PixmapMut, x: f32, y: f32, w: f32, h: f32, r: f32, c: [u8; 3], a: f32) {
     round_shape(pm, x, y, w, h, r, None, c, a);
 }
 
-pub(super) fn stroke_round(pm: &mut PixmapMut, x: f32, y: f32, w: f32, h: f32, r: f32, width: f32, c: [u8; 3], a: f32) {
+pub(crate) fn stroke_round(pm: &mut PixmapMut, x: f32, y: f32, w: f32, h: f32, r: f32, width: f32, c: [u8; 3], a: f32) {
     round_shape(pm, x, y, w, h, r, Some(width), c, a);
 }
 

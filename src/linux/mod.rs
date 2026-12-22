@@ -16,7 +16,10 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::OnceLock,
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -133,6 +136,8 @@ struct Claim {
     file: PathBuf,
     /// Held open for its lock.
     mark: Option<File>,
+    /// The file goes because this process is done, not because another stops it.
+    done: Arc<AtomicBool>,
 }
 
 /// The pid file to take away when a signal ends this process, which runs
@@ -173,21 +178,25 @@ impl Claim {
                 }
             }
         }
+        let done = Arc::new(AtomicBool::new(false));
         if let (Some(_), Some(Ok(mark))) = (sandbox(), mark.as_ref().map(File::try_clone)) {
-            let file = file.clone();
+            let (file, done) = (file.clone(), done.clone());
             std::thread::spawn(move || {
                 while same(&file, &mark) {
                     std::thread::sleep(Duration::from_millis(300));
                 }
-                std::process::exit(0);
+                if !done.load(Ordering::SeqCst) {
+                    std::process::exit(0);
+                }
             });
         }
-        Claim { file, mark }
+        Claim { file, mark, done }
     }
 }
 
 impl Drop for Claim {
     fn drop(&mut self) {
+        self.done.store(true, Ordering::SeqCst);
         if self.mark.as_ref().is_some_and(|m| same(&self.file, m)) {
             let _ = std::fs::remove_file(&self.file);
         }

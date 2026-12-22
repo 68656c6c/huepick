@@ -533,3 +533,30 @@ fn the_companion_outlives_the_window_that_started_it() {
     assert!(finished(desk.huepick(&["companion"])).status.success());
     until("the end of the companion", || (!pid.exists()).then_some(()));
 }
+
+#[test]
+fn a_pick_in_a_sandbox_is_copied_before_it_ends() {
+    let Some(desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    std::fs::create_dir_all(desk.dir.join("app/a.sandbox")).unwrap();
+    let start = |args: &[&str]| {
+        let mut c = desk.command(env!("CARGO_BIN_EXE_huepick"));
+        c.env("FLATPAK_ID", "a.sandbox").env("PATH", desk.dir.join("bin")).args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+        c.spawn().unwrap()
+    };
+    // the end of a pick races with the look at its pid file, so more than once
+    for x in (300..1500).step_by(150) {
+        let mut child = start(&["pick", "--autocopy"]);
+        desk.hover(&mut child, &mut pointer, x, 400);
+        pointer.button(LEFT, true);
+        pointer.button(LEFT, false);
+        let hex = picked(&finished(child));
+        assert_eq!(clipboard(&desk).and_then(|c| parse_hex(&c)), Some(hex), "at {x}");
+    }
+    // and one start stops another, whose process it cannot know
+    let mut first = start(&["keys"]);
+    let pid = desk.dir.join("app/a.sandbox/huepick-keys.pid");
+    until("the key card", || pid.exists().then_some(()));
+    assert!(finished(start(&["keys"])).status.success());
+    until("the end of the key card", || first.try_wait().unwrap());
+}

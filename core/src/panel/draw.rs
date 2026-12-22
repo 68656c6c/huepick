@@ -95,6 +95,12 @@ impl Panel {
         let (small, bold) = (self.text(&self.fonts.body, 13.0, u), self.text(&self.fonts.bold, 13.0, u));
         self.text(&self.fonts.bold, 18.0, u).draw_mid(pm, "huepick", 14.0 * u, 30.0 * u, t.primary, 1.0);
 
+        if let Some((what, _)) = &self.told {
+            let from = 98.0;
+            let room = if self.companion.is_some() { 485.0 } else { 609.0 } - from - 14.0;
+            small.draw_mid(pm, &small.fit(what, room * u), from * u, 31.0 * u, t.on_surface, 1.0);
+        }
+
         for (spot, (x, y, w, h)) in self.spots() {
             let (x, y, w, h) = (x * u, y * u, w * u, h * u);
             let hover = self.hover == Some(spot) && self.drag.is_none();

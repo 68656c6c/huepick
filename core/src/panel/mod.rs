@@ -102,6 +102,7 @@ pub enum Cursor {
 
 /// How long a copy button says that it copied.
 const SAID: Duration = Duration::from_millis(1200);
+const TOLD: Duration = Duration::from_secs(8);
 
 pub struct Panel {
     theme: Theme,
@@ -124,6 +125,8 @@ pub struct Panel {
     hover: Option<Spot>,
     drag: Option<Spot>,
     said: Option<(Copied, Instant)>,
+    /// Something that went wrong, shown for a while.
+    told: Option<(String, Instant)>,
     /// Whether the companion runs; None where it cannot.
     companion: Option<bool>,
     dirty: bool,
@@ -159,6 +162,7 @@ impl Panel {
             hover: None,
             drag: None,
             said: None,
+            told: None,
             companion: None,
             dirty: true,
         }
@@ -171,15 +175,27 @@ impl Panel {
 
     /// When the picture changes by itself.
     pub fn wake(&self) -> Option<Duration> {
-        self.said.map(|(_, at)| SAID.saturating_sub(at.elapsed()))
+        let said = self.said.map(|(_, at)| SAID.saturating_sub(at.elapsed()));
+        let told = self.told.as_ref().map(|(_, at)| TOLD.saturating_sub(at.elapsed()));
+        said.into_iter().chain(told).min()
     }
 
     /// To be called once `wake` has passed.
     pub fn tick(&mut self) {
-        if self.said.is_some_and(|(_, at)| at.elapsed() >= SAID) {
-            self.said = None;
-            self.dirty = true;
-        }
+        let said = self.said.take_if(|(_, at)| at.elapsed() >= SAID).is_some();
+        let told = self.told.take_if(|(_, at)| at.elapsed() >= TOLD).is_some();
+        self.dirty |= said || told;
+    }
+
+    /// Shows what went wrong beside the title.
+    pub fn tell(&mut self, what: &str) {
+        self.told = Some((what.to_string(), Instant::now()));
+        self.dirty = true;
+    }
+
+    /// The colour behind everything, for a window larger than the panel.
+    pub fn ground(&self) -> [u8; 3] {
+        self.theme.surface
     }
 
     pub fn set_companion(&mut self, runs: Option<bool>) {

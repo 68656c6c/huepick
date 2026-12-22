@@ -366,3 +366,114 @@ fn a_screen_plugged_in_meanwhile_is_covered_too() {
     pointer.button(LEFT, false);
     picked(&finished(child));
 }
+
+/// huepick's window on a desk, found by its colours: the top left corner of
+/// the panel, and what is where on it as core/src/panel has it.
+struct Window {
+    child: Child,
+    at: (u32, u32),
+}
+
+const PICK: (u32, u32) = (640, 30);
+const COMPANION: (u32, u32) = (500, 30);
+const COPY_RGB: (u32, u32) = (782, 363);
+const TRITAN: (u32, u32) = (600, 221);
+const COPY_MAIN: (u32, u32) = (395, 371);
+const SWATCH: (u32, u32) = (35, 372);
+
+impl Window {
+    fn open(desk: &Desk, colour: &str) -> Window {
+        std::fs::write(desk.dir.join("state/huepick/colours"), format!("{colour}\n")).unwrap();
+        let child = desk.huepick(&["window"]);
+        let ours = parse_hex(colour).unwrap();
+        // the size is fixed, so the desk puts it in the middle
+        let at = ((SIZE.0 - 812) / 2, (SIZE.1 - 470) / 2);
+        let w = Window { child, at };
+        until("the window", || w.swatch(desk).filter(|c| *c == ours));
+        w
+    }
+
+    fn swatch(&self, desk: &Desk) -> Option<[u8; 3]> {
+        desk.shot().map(|s| pixel(&s, self.at.0 + SWATCH.0, self.at.1 + SWATCH.1))
+    }
+
+    fn click(&self, pointer: &mut Pointer, (x, y): (u32, u32)) {
+        pointer.move_to(self.at.0 + x, self.at.1 + y);
+        std::thread::sleep(Duration::from_millis(100));
+        pointer.button(LEFT, true);
+        pointer.button(LEFT, false);
+    }
+}
+
+/// What is on the desk's clipboard.
+fn clipboard(desk: &Desk) -> Option<String> {
+    let out = finished(desk.huepick(&["clip", "read"]));
+    out.status.success().then(|| String::from_utf8(out.stdout).unwrap())
+}
+
+#[test]
+fn the_window_copies_what_its_buttons_say_and_leaves_it_there() {
+    let Some(desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    let mut w = Window::open(&desk, "#E0845B");
+    w.click(&mut pointer, COPY_RGB);
+    until("the copy", || clipboard(&desk).filter(|c| c == "rgb(224, 132, 91)"));
+    // a row puts its colour in the fields, and copies nothing by itself
+    w.click(&mut pointer, TRITAN);
+    until("the colour of the row", || w.swatch(&desk).filter(|c| *c == [0xf3, 0x73, 0x7a]));
+    assert_eq!(clipboard(&desk).as_deref(), Some("rgb(224, 132, 91)"));
+    w.click(&mut pointer, COPY_MAIN);
+    until("the second copy", || clipboard(&desk).filter(|c| c == "#F3737A"));
+    // run again it closes, and what was copied outlives it
+    assert!(finished(desk.huepick(&["window"])).status.success());
+    until("the end of the window", || w.child.try_wait().unwrap());
+    assert_eq!(clipboard(&desk).as_deref(), Some("#F3737A"));
+}
+
+#[test]
+fn a_pick_from_the_window_sees_behind_it_and_brings_it_back() {
+    let Some(desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    let mut w = Window::open(&desk, "#E0845B");
+    // where the window's own swatch is, so a window in the picture would show
+    let under = (w.at.0 + SWATCH.0, w.at.1 + SWATCH.1);
+    let behind = pixel(&desk.card, under.0, under.1);
+    w.click(&mut pointer, PICK);
+    let pid = desk.dir.join("huepick-pick.pid");
+    until("the pick", || pid.exists().then_some(()));
+    until("the picker's card", || {
+        pointer.move_to(under.0 - 1, under.1);
+        pointer.move_to(under.0, under.1);
+        let s = desk.shot()?;
+        (!close(pixel(&s, 5, 5), pixel(&desk.card, 5, 5))).then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    pointer.button(LEFT, true);
+    pointer.button(LEFT, false);
+    until("the window with the pick", || w.swatch(&desk).filter(|c| close(*c, behind)));
+    until("the end of the pick", || (!pid.exists()).then_some(()));
+    let kept = std::fs::read_to_string(desk.dir.join("state/huepick/colours")).unwrap();
+    assert!(close(parse_hex(kept.lines().next().unwrap()).unwrap(), behind), "{kept}");
+    assert!(close(parse_hex(clipboard(&desk).unwrap().trim()).unwrap(), behind));
+    // and it takes presses again
+    w.click(&mut pointer, TRITAN);
+    w.click(&mut pointer, COPY_RGB);
+    until("a copy after the pick", || clipboard(&desk).filter(|c| c.starts_with("rgb(")));
+    w.child.kill().unwrap();
+    w.child.wait().unwrap();
+}
+
+#[test]
+fn the_window_starts_the_companion_and_stops_it() {
+    let Some(desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    let mut w = Window::open(&desk, "#E0845B");
+    let pid = desk.dir.join("huepick-companion.pid");
+    w.click(&mut pointer, COMPANION);
+    until("the companion", || pid.exists().then_some(()));
+    std::thread::sleep(Duration::from_millis(700));
+    w.click(&mut pointer, COMPANION);
+    until("the end of the companion", || (!pid.exists()).then_some(()));
+    w.child.kill().unwrap();
+    w.child.wait().unwrap();
+}

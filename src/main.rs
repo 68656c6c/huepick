@@ -25,6 +25,8 @@ usage:
   huepick [pick] [options]          pick; prints the hex (or JSON with --json)
   huepick describe <colour>         name and vision simulations of a hex, as JSON
   huepick name <colour>             the nearest name only
+  huepick window                    the colour in full: change it, copy it in any format,
+                                    see it as each type of colour blindness does
   huepick companion                 a chip by the pointer naming the colour under it;
                                     run again to stop it
   huepick keys                      the keys, on their own
@@ -143,6 +145,22 @@ mod tests {
     }
 }
 
+/// The options this was started with, without the command itself, for a
+/// huepick that it starts.
+fn forwarded(command: &str) -> Vec<String> {
+    let mut all: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(i) = all.iter().position(|a| a == command) {
+        all.remove(i);
+    }
+    all
+}
+
+/// Why another huepick failed, from what it wrote to stderr.
+fn last_line(stderr: &str) -> &str {
+    let line = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("failed without a message");
+    line.trim_start_matches("huepick: ")
+}
+
 fn theme_and_fonts(args: &Args) -> (Theme, Fonts) {
     let theme = Theme::load_over(platform::base_theme(), args.theme.clone(), args.font.clone());
     let fonts = Fonts::load(theme.font_family.as_deref(), platform::find_font);
@@ -206,6 +224,9 @@ fn main() -> ExitCode {
         Some("demo") => demo(&args),
         Some("companion") => platform::companion(&args),
         Some("chip") => chip_demo(&args),
+        Some("window") => platform::window(&args),
+        #[cfg(target_os = "linux")]
+        Some("clip") => platform::clip(args.positional.get(1).is_some_and(|a| a == "read")),
         Some("keys") => platform::keys(&args),
         Some("panel") => panel_demo(&args),
         Some("keycard") => keycard_demo(&args),
@@ -217,6 +238,7 @@ fn main() -> ExitCode {
         Some(o) if o != "pick" => Err(format!("unknown command {o}")),
         _ => match platform::pick(&args) {
             Ok(Some((c, format))) => {
+                panel::recent::picked(c);
                 if args.autocopy {
                     platform::copy(&format.value(c));
                 }

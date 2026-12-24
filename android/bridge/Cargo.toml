@@ -1,6 +1,6 @@
 [package]
 name = "huepick-android"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 license = "MIT"
 description = "What the Android app asks of huepick's core, and the JNI it asks through"

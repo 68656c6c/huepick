@@ -318,7 +318,8 @@ pub fn hsl(rgb: [u8; 3]) -> [f32; 3] {
 }
 
 /// A plain hue word, for when the evocative name says little about the hue
-/// itself ("Midnight Express" is a blue). Bands are on OKLCH hue.
+/// itself ("Midnight Express" is a blue). Bands are on OKLCH hue, where pure red
+/// is at 29, orange at 71 and pure yellow at 110.
 pub fn hue_word(rgb: [u8; 3]) -> &'static str {
     let [l, c, h] = oklch(rgb);
     if c < 0.03 {
@@ -332,9 +333,9 @@ pub fn hue_word(rgb: [u8; 3]) -> &'static str {
     }
     let base = match h {
         h if h < 15.0 => "pink",
-        h if h < 45.0 => "red",
-        h if h < 70.0 => "orange",
-        h if h < 100.0 => "yellow",
+        h if h < 31.0 => "red",
+        h if h < 78.0 => "orange",
+        h if h < 112.0 => "yellow",
         h if h < 160.0 => "green",
         h if h < 200.0 => "teal",
         h if h < 270.0 => "blue",
@@ -461,6 +462,26 @@ mod tests {
         }
         for rgb in [[0, 0, 0], [255, 255, 255], [255, 0, 0], [0, 0, 255], [0, 255, 0]] {
             assert_eq!(nearest(rgb, NameList::Full).name, brute(rgb, NameList::Full));
+        }
+    }
+
+    #[test]
+    fn well_known_colours_get_the_word_people_use() {
+        for (word, colours) in [
+            ("red", &["#ff0000", "#dc143c", "#b22222", "#8b0000", "#e34234", "#cd5c5c", "#fa8072", "#f44336"][..]),
+            ("orange", &["#dd835b", "#e2725b", "#ff6347", "#ff4500", "#ff7f50", "#ff8c00", "#ffa500", "#f59e0b", "#d2691e", "#cd853f"]),
+            ("brown", &["#a0522d", "#b7410e", "#8b4513", "#795548"]),
+            ("yellow", &["#ffff00", "#ffd700", "#ffbf00", "#daa520", "#f0e68c", "#b8860b"]),
+            ("olive", &["#808000"]),
+            ("green", &["#00ff00", "#008000", "#9acd32", "#7fff00", "#adff2f", "#6b8e23"]),
+            ("teal", &["#008080", "#00ffff"]),
+            ("blue", &["#0000ff", "#000080", "#1e90ff"]),
+            ("purple", &["#663399", "#8a2be2"]),
+            ("pink", &["#ffc0cb", "#ff69b4"]),
+        ] {
+            for c in colours {
+                assert_eq!(hue_word(parse_hex(c).unwrap()), word, "{c} {:?}", oklch(parse_hex(c).unwrap()));
+            }
         }
     }
 

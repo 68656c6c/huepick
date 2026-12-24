@@ -135,6 +135,5 @@ shell's colours. A pick from it copies the format its card marks.
 ## Note
 
 huepick was largely written with AI assistance (vibe coded). It has been tested
-by hand on Linux (niri and Umbriel) and on Windows, but the window that 0.5.0
-added is untested on Windows for now. The Android app has been run on an
-emulator only.
+by hand on Linux (niri and Umbriel) and on Windows. The Android app has been
+run on an emulator only.

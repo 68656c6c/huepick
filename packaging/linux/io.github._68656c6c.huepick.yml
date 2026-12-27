@@ -8,6 +8,8 @@ sdk-extensions:
 command: huepick
 finish-args:
   - --socket=wayland
+  # the icon of `huepick tray`
+  - --talk-name=org.kde.StatusNotifierWatcher
   # theme.conf, as on the host
   - --filesystem=xdg-config/huepick:ro
 modules:

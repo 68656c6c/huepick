@@ -40,7 +40,10 @@ const USAGE_PLATFORM: &str = "\
                                     toggles the companion; what a double click starts
 ";
 #[cfg(not(windows))]
-const USAGE_PLATFORM: &str = "";
+const USAGE_PLATFORM: &str = "\
+  huepick tray                      an icon in the bar that opens the window, with a menu
+                                    for a pick and the companion
+";
 
 const USAGE_OPTIONS: &str = "
 options:
@@ -250,7 +253,6 @@ fn main() -> ExitCode {
         Some("keys") => platform::keys(&args),
         Some("panel") => panel_demo(&args),
         Some("keycard") => keycard_demo(&args),
-        #[cfg(windows)]
         Some("tray") => platform::tray(&args),
         // started from Explorer, with nothing to print to
         #[cfg(windows)]

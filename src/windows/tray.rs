@@ -11,7 +11,7 @@ use std::{
 };
 use huepick_core::{
     colour::{self, NameList},
-    render::KeyGroup,
+    render::{self, KeyGroup},
 };
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
@@ -363,29 +363,18 @@ fn fill(dst: &mut [u16], s: &str) {
     dst[n.min(dst.len() - 1)] = 0;
 }
 
-/// Four colour quadrants in a circle, drawn here so the binary needs no
-/// resource file.
+/// Drawn, so the binary needs no resource file.
 pub fn make_icon() -> HICON {
     const S: u32 = 32;
-    let quads = [[0x3f, 0x7f, 0xd9], [0xe5, 0x4b, 0x4b], [0xf2, 0xc1, 0x4e], [0x4c, 0xaf, 0x50]];
+    let drawn = render::icon(S);
     unsafe {
         let mem = CreateCompatibleDC(null_mut());
         let bmi = bitmap_info(S, S);
         let mut bits = null_mut();
         let color = CreateDIBSection(mem, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
         let px = std::slice::from_raw_parts_mut(bits as *mut u8, (S * S * 4) as usize);
-        let c = S as f32 / 2.0;
-        for y in 0..S {
-            for x in 0..S {
-                let (dx, dy) = (x as f32 + 0.5 - c, y as f32 + 0.5 - c);
-                let a = (c - 1.0 - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
-                let q = quads[(usize::from(dx >= 0.0)) | (usize::from(dy >= 0.0) << 1)];
-                let i = ((y * S + x) * 4) as usize;
-                px[i] = (q[2] as f32 * a) as u8;
-                px[i + 1] = (q[1] as f32 * a) as u8;
-                px[i + 2] = (q[0] as f32 * a) as u8;
-                px[i + 3] = (a * 255.0) as u8;
-            }
+        for (d, s) in px.chunks_exact_mut(4).zip(drawn.data().chunks_exact(4)) {
+            d.copy_from_slice(&[s[2], s[1], s[0], s[3]]);
         }
         let mask = CreateBitmap(S as i32, S as i32, 1, 1, null());
         let info = ICONINFO { fIcon: 1, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color };

@@ -79,12 +79,18 @@ huepick --json -a            # print JSON, copy as the card marks it
 huepick describe '#3a7bd5'   # describe without picking
 huepick window               # the window; run again to close it
 huepick companion            # toggle a chip by the pointer that names the colour under it
+huepick tray                 # an icon in the bar, for use without keybinds
 ```
 
 Keys: click or Enter picks, drag samples an area, scroll resizes, Alt changes
 the view, Tab cycles what gets copied (hex, RGB, HSL, OKLCH; remembered), Esc
 or right click cancels, and ? shows them all. `huepick keys` shows the same
 card on its own; drag it anywhere, close it with Esc or its ×.
+
+On Linux `huepick tray` puts an icon in any bar that shows tray icons, such as
+noctalia or Waybar. A click opens the window; its menu picks, toggles the
+companion and can start the icon at login. The app menu has it too, as "Icon in
+the bar" on huepick's entry.
 
 ## Windows
 
@@ -117,12 +123,12 @@ Each release has an `.apk`. To build one: `nix develop .#android`, then
 `./gradlew assembleDebug` in `android/` (`testDebugUnitTest` and
 `connectedDebugAndroidTest` run the tests).
 
-For now every APK is signed with the public debug key in
-`android/debug.keystore`, so check a download with `gh attestation verify` as
-for Windows. A release is signed with your own key instead once the repository
-has the secrets `ANDROID_KEYSTORE` (the keystore in base64),
-`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`;
-moving to it means uninstalling once.
+Releases after 0.5.1 are signed with huepick's own key. Coming from 0.5.1 or
+before means uninstalling once, which clears the history: those were signed with
+the public debug key in `android/debug.keystore`, as builds of your own are. A
+fork signs its releases with its own key once it has the secrets
+`ANDROID_KEYSTORE` (the keystore in base64), `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`.
 
 ## Noctalia
 
@@ -135,5 +141,4 @@ shell's colours. A pick from it copies the format its card marks.
 ## Note
 
 huepick was largely written with AI assistance (vibe coded). It has been tested
-by hand on Linux (niri and Umbriel) and on Windows. The Android app has been
-run on an emulator only.
+by hand on Linux (niri and Umbriel), Windows and Android.

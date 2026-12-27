@@ -293,6 +293,23 @@ pub const CHIP: (f32, f32) = (248.0, 46.0);
 
 /// The companion's chip: swatch, name, plain description and hex, on a
 /// transparent pixmap of `CHIP` times `u`.
+/// Four colour quadrants in a circle: huepick's icon, for a tray.
+pub fn icon(size: u32) -> Pixmap {
+    let quads = [[0x3f, 0x7f, 0xd9], [0xe5, 0x4b, 0x4b], [0xf2, 0xc1, 0x4e], [0x4c, 0xaf, 0x50]];
+    let mut out = Pixmap::new(size, size).expect("an icon has a size");
+    let c = size as f32 / 2.0;
+    for (i, px) in out.data_mut().chunks_exact_mut(4).enumerate() {
+        let (dx, dy) = ((i as u32 % size) as f32 + 0.5 - c, (i as u32 / size) as f32 + 0.5 - c);
+        let a = (c - 1.0 - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
+        let q = quads[usize::from(dx >= 0.0) | usize::from(dy >= 0.0) << 1];
+        for (d, s) in px.iter_mut().zip(q) {
+            *d = (s as f32 * a) as u8;
+        }
+        px[3] = (a * 255.0) as u8;
+    }
+    out
+}
+
 pub fn chip(out: &mut Pixmap, c: [u8; 3], theme: &Theme, fonts: &Fonts, opt: &Options, u: f32) {
     out.fill(Color::TRANSPARENT);
     let out = &mut out.as_mut();

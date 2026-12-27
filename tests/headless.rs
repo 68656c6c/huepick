@@ -1,6 +1,6 @@
 //! The picker from end to end, on a sway of its own that draws to memory:
 //! the real binary, a pointer the compositor takes for a mouse, and what
-//! ends up on screen and on stdout. Needs sway and grim on the PATH; without
+//! ends up on screen and on stdout. Needs sway, grim and dbus on the PATH; without
 //! them the tests pass unrun, unless HUEPICK_HEADLESS is set, as it is in the
 //! package build, where they then fail.
 #![cfg(target_os = "linux")]
@@ -72,9 +72,9 @@ impl Desk {
     /// for sway, `outputs` how many screens there are, `extent` and `scale`
     /// what that makes of the desk.
     fn with(config: &str, outputs: u32, extent: (u32, u32), scale: u32) -> Option<Desk> {
-        if !(on_path("sway") && on_path("grim")) {
-            assert!(std::env::var_os("HUEPICK_HEADLESS").is_none(), "HUEPICK_HEADLESS is set but sway or grim is missing");
-            eprintln!("no sway or grim: not run");
+        if !["sway", "grim", "dbus-daemon", "dbus-send"].into_iter().all(on_path) {
+            assert!(std::env::var_os("HUEPICK_HEADLESS").is_none(), "HUEPICK_HEADLESS is set but sway, grim or dbus is missing");
+            eprintln!("no sway, grim or dbus: not run");
             return None;
         }
         static COUNT: AtomicU32 = AtomicU32::new(0);
@@ -603,4 +603,158 @@ fn a_pick_in_a_sandbox_is_copied_before_it_ends() {
     until("the key card", || pid.exists().then_some(()));
     assert!(finished(start(&["keys"])).status.success());
     until("the end of the key card", || first.try_wait().unwrap());
+}
+
+/// huepick's icon on a session bus with no bar on it: the tests press it and
+/// its menu as a bar would.
+struct Tray {
+    bus: Child,
+    child: Child,
+    address: String,
+    name: String,
+}
+
+impl Tray {
+    fn start(desk: &Desk) -> Tray {
+        let conf = desk.dir.join("bus.conf");
+        let address = format!("unix:path={}", desk.dir.join("bus").display());
+        std::fs::write(
+            &conf,
+            format!(
+                "<busconfig><type>session</type><listen>{address}</listen><auth>EXTERNAL</auth><policy context=\"default\">\
+                 <allow send_destination=\"*\" eavesdrop=\"true\"/><allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>"
+            ),
+        )
+        .unwrap();
+        let bus = desk.command("dbus-daemon").arg("--nofork").arg(format!("--config-file={}", conf.display())).spawn().expect("dbus-daemon");
+        until("the bus", || desk.dir.join("bus").exists().then_some(()));
+        let child = Self::command(desk, &address, &["tray"]).spawn().unwrap();
+        let name = format!("org.kde.StatusNotifierItem-{}-1", child.id());
+        let tray = Tray { bus, child, address, name };
+        until("the icon", || tray.send(desk, "/StatusNotifierItem", "org.freedesktop.DBus.Peer.Ping", &[]));
+        tray
+    }
+
+    fn command(desk: &Desk, address: &str, args: &[&str]) -> Command {
+        let mut c = desk.command(env!("CARGO_BIN_EXE_huepick"));
+        c.env("PATH", desk.dir.join("bin")).env("DBUS_SESSION_BUS_ADDRESS", address).env_remove("APPIMAGE").args(args);
+        c
+    }
+
+    /// What the icon answers.
+    fn send(&self, desk: &Desk, path: &str, method: &str, args: &[&str]) -> Option<String> {
+        let mut c = desk.command("dbus-send");
+        c.arg(format!("--bus={}", self.address)).args(["--print-reply", "--reply-timeout=5000"]);
+        let out = c.arg(format!("--dest={}", self.name)).args([path, method]).args(args).output().expect("dbus-send");
+        out.status.success().then(|| String::from_utf8(out.stdout).unwrap())
+    }
+
+    /// The menu's entries: number, words, and whether each is checked.
+    fn menu(&self, desk: &Desk) -> Vec<(i32, String, bool)> {
+        let said = self.send(desk, "/MenuBar", "com.canonical.dbusmenu.GetLayout", &["int32:0", "int32:-1", "array:string:"]).expect("a menu");
+        let mut all: Vec<(i32, String, bool)> = Vec::new();
+        let mut lines = said.lines().map(str::trim);
+        while let Some(l) = lines.next() {
+            if l.ends_with("struct {") {
+                all.push((lines.next().unwrap().strip_prefix("int32 ").unwrap().parse().unwrap(), String::new(), false));
+            } else if l == "string \"label\"" {
+                all.last_mut().unwrap().1 = lines.next().unwrap().split('"').nth(1).unwrap().into();
+            } else if l == "string \"toggle-state\"" {
+                all.last_mut().unwrap().2 = lines.next().unwrap().ends_with("int32 1");
+            }
+        }
+        all.retain(|e| !e.1.is_empty());
+        all
+    }
+
+    fn checked(&self, desk: &Desk, label: &str) -> bool {
+        self.menu(desk).iter().find(|e| e.1 == label).expect("the entry").2
+    }
+
+    fn press(&self, desk: &Desk, label: &str) {
+        let id = self.menu(desk).into_iter().find(|e| e.1 == label).expect("the entry").0;
+        let id = format!("int32:{id}");
+        // "quit" may end it before it answers
+        self.send(desk, "/MenuBar", "com.canonical.dbusmenu.Event", &[&id, "string:clicked", "variant:int32:0", "uint32:0"]);
+    }
+}
+
+impl Drop for Tray {
+    fn drop(&mut self) {
+        for c in [&mut self.child, &mut self.bus] {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+#[test]
+fn the_tray_opens_the_window_and_quits() {
+    let Some(desk) = Desk::open() else { return };
+    let mut tray = Tray::start(&desk);
+    let labels: Vec<String> = tray.menu(&desk).into_iter().map(|e| e.1).collect();
+    assert_eq!(labels, ["open huepick", "pick a colour", "companion", "start at login", "keys", "quit"]);
+    let window = desk.dir.join("huepick-window.pid");
+    let press = |t: &Tray| t.send(&desk, "/StatusNotifierItem", "org.kde.StatusNotifierItem.Activate", &["int32:0", "int32:0"]).expect("a press");
+    press(&tray);
+    // passed on twice, as Waybar does at times, it is one press
+    press(&tray);
+    until("the window", || window.exists().then_some(()));
+    // it takes the word to close once it is up
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(window.exists(), "the second press closed it");
+    press(&tray);
+    until("the end of the window", || (!window.exists()).then_some(()));
+    // started once more it opens the window, and leaves one icon
+    assert!(Tray::command(&desk, &tray.address, &["tray"]).status().unwrap().success());
+    until("the window again", || window.exists().then_some(()));
+    tray.press(&desk, "quit");
+    let status = until("the end of the tray", || tray.child.try_wait().unwrap());
+    assert!(status.success());
+    assert!(window.exists(), "the window went with the tray");
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(finished(desk.huepick(&["window"])).status.success());
+}
+
+#[test]
+fn a_pick_from_the_tray_is_copied() {
+    let Some(desk) = Desk::open() else { return };
+    let mut pointer = desk.pointer();
+    let tray = Tray::start(&desk);
+    tray.press(&desk, "pick a colour");
+    let pid = desk.dir.join("huepick-pick.pid");
+    until("the pick", || pid.exists().then_some(()));
+    until("the picker's card", || {
+        pointer.move_to(699, 400);
+        pointer.move_to(700, 400);
+        desk.shot().filter(|s| pixel(s, 923, 431) == Theme::default().surface)
+    });
+    pointer.button(LEFT, true);
+    pointer.button(LEFT, false);
+    until("the end of the pick", || (!pid.exists()).then_some(()));
+    let got = until("the copy", || clipboard(&desk).and_then(|c| parse_hex(&c)));
+    assert!(close(got, pixel(&desk.card, 700, 400)), "{got:?}");
+}
+
+#[test]
+fn the_tray_shows_what_is_on() {
+    let Some(desk) = Desk::open() else { return };
+    // the companion has none to follow without it
+    let _pointer = desk.pointer();
+    let tray = Tray::start(&desk);
+    // started by something else, it is seen all the same
+    let mut companion = desk.huepick(&["companion"]);
+    until("the check at the companion", || tray.checked(&desk, "companion").then_some(()));
+    tray.press(&desk, "companion");
+    until("the end of the companion", || companion.try_wait().unwrap());
+    until("no check at the companion", || (!tray.checked(&desk, "companion")).then_some(()));
+
+    let entry = desk.dir.join("config/autostart/io.github._68656c6c.huepick.desktop");
+    tray.press(&desk, "start at login");
+    until("the check at the start", || tray.checked(&desk, "start at login").then_some(()));
+    let said = std::fs::read_to_string(&entry).unwrap();
+    assert!(said.contains(&format!("\nExec={} tray\n", env!("CARGO_BIN_EXE_huepick"))), "{said}");
+    tray.press(&desk, "start at login");
+    until("no check at the start", || (!tray.checked(&desk, "start at login")).then_some(()));
+    assert!(!entry.exists());
 }

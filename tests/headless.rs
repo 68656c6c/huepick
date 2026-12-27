@@ -72,6 +72,11 @@ impl Desk {
     /// for sway, `outputs` how many screens there are, `extent` and `scale`
     /// what that makes of the desk.
     fn with(config: &str, outputs: u32, extent: (u32, u32), scale: u32) -> Option<Desk> {
+        Self::set(config, outputs, extent, scale, &[])
+    }
+
+    /// And with more in sway's environment.
+    fn set(config: &str, outputs: u32, extent: (u32, u32), scale: u32, vars: &[(&str, &str)]) -> Option<Desk> {
         if !["sway", "grim", "dbus-daemon", "dbus-send"].into_iter().all(on_path) {
             assert!(std::env::var_os("HUEPICK_HEADLESS").is_none(), "HUEPICK_HEADLESS is set but sway, grim or dbus is missing");
             eprintln!("no sway, grim or dbus: not run");
@@ -99,7 +104,7 @@ impl Desk {
         sway.arg("-c").arg(dir.join("sway.conf")).stdout(Stdio::null()).stderr(log);
         Self::env(&mut sway, &dir);
         sway.env("WLR_BACKENDS", "headless").env("WLR_RENDERER", "pixman").env("WLR_LIBINPUT_NO_DEVICES", "1");
-        sway.env("WLR_HEADLESS_OUTPUTS", outputs.to_string());
+        sway.env("WLR_HEADLESS_OUTPUTS", outputs.to_string()).envs(vars.iter().copied());
         let sway = sway.spawn().unwrap();
         let socket = dir.join("wayland-1");
         // an empty place to look for programs: the picker is to need none
@@ -738,6 +743,23 @@ fn what_goes_wrong_behind_the_tray_is_said() {
     let _ = listener.kill();
     let _ = listener.wait();
     assert!(said.contains("no pointer"), "{said}");
+}
+
+#[test]
+fn the_companion_says_what_it_needs_where_the_pointer_is_drawn_in_software() {
+    let Some(desk) = Desk::set("", 1, SIZE, 1, &[("WLR_NO_HARDWARE_CURSORS", "1")]) else { return };
+    let mut pointer = desk.pointer();
+    let mut child = desk.huepick(&["companion"]);
+    let mut x = 300;
+    until("the companion to give up", || {
+        x += 5;
+        pointer.move_to(x, 400);
+        child.try_wait().unwrap()
+    });
+    let out = child.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(said.contains("hardware cursor"), "{said}");
 }
 
 #[test]

@@ -28,6 +28,10 @@ wlr-screencopy or ext-image-copy-capture (niri, sway, Umbriel, Hyprland);
 companion mode needs both of those. GNOME and KDE do not have them. No other
 program is run to take the picture.
 
+The companion also needs a hardware cursor in Umbriel, sway and others built on
+wlroots, which do not say where a cursor drawn in software is. So leave
+`WLR_NO_HARDWARE_CURSORS` unset, and `hardware_cursor` on in Umbriel.
+
 ### AppImage
 
 Each release has an `.AppImage`: one file, for any distribution of 2022 or

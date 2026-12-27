@@ -8,7 +8,7 @@ Icon=io.github._68656c6c.huepick
 Categories=Graphics;Utility;
 Keywords=color;colour;picker;hex;rgb;hsl;oklch;eyedropper;
 StartupWMClass=io.github._68656c6c.huepick
-Actions=pick;companion;
+Actions=pick;companion;tray;
 
 [Desktop Action pick]
 Name=Pick a colour
@@ -17,3 +17,7 @@ Exec=huepick pick --autocopy
 [Desktop Action companion]
 Name=Companion on or off
 Exec=huepick companion
+
+[Desktop Action tray]
+Name=Icon in the bar
+Exec=huepick tray

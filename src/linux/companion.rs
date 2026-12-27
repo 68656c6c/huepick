@@ -264,7 +264,7 @@ fn run(args: &Args) -> Result<(), String> {
             app.moved(&qh);
         }
         if app.pos.is_none() && app.colour.is_none() && started.elapsed() >= NO_POINTER {
-            return Err("the compositor never reported where the pointer is, so companion mode cannot work here".into());
+            return Err("the compositor does not say where the pointer is. the companion needs a hardware cursor: see that neither WLR_NO_HARDWARE_CURSORS nor the compositor's own setting turns it off".into());
         }
         for i in 0..app.outs.len() {
             if app.outs[i].cur.due.is_none_or(|d| d <= Instant::now()) {

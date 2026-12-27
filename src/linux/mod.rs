@@ -4,6 +4,7 @@ mod events;
 mod keys;
 mod pick;
 mod shot;
+mod tray;
 mod window;
 
 use std::{
@@ -27,6 +28,7 @@ pub use companion::toggle as companion;
 pub use keys::run as keys;
 pub use keys::GLOBAL as KEYS;
 pub use pick::run as pick;
+pub use tray::run as tray;
 pub use window::{At, run as window};
 
 pub fn find_font(family: &str, bold: bool) -> Option<PathBuf> {
@@ -86,7 +88,19 @@ pub fn clip(read: bool) -> Result<(), String> {
 /// For errors in modes started from a keybind, where stderr goes nowhere the
 /// user sees.
 pub fn notify(msg: &str) {
-    let _ = Command::new("notify-send").args(["huepick", msg]).status();
+    if zbus::block_on(tell(msg)).is_err() {
+        // from a Flatpak this one goes through the portal
+        let _ = Command::new("notify-send").args(["huepick", msg]).status();
+    }
+}
+
+/// Shows `msg` as notify-send does, which not everyone has.
+async fn tell(msg: &str) -> zbus::Result<()> {
+    let hints = std::collections::HashMap::<&str, zbus::Variant>::new();
+    let body = ("huepick", 0u32, "io.github._68656c6c.huepick", "huepick", msg, Vec::<&str>::new(), hints, -1i32);
+    let name = "org.freedesktop.Notifications";
+    zbus::Connection::session().await?.call_method(Some(name), "/org/freedesktop/Notifications", Some(name), "Notify", &body).await?;
+    Ok(())
 }
 
 /// Until noctalia's template has written a theme file.

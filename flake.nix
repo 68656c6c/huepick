@@ -40,6 +40,7 @@
             pkgs.sway-unwrapped
             pkgs.swaybg
             pkgs.grim
+            pkgs.dbus
           ];
           preCheck = "export HUEPICK_HEADLESS=1";
           postInstall = ''

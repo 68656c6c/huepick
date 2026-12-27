@@ -717,6 +717,30 @@ fn the_tray_opens_the_window_and_quits() {
 }
 
 #[test]
+fn what_goes_wrong_behind_the_tray_is_said() {
+    let Some(desk) = Desk::open() else { return };
+    let tray = Tray::start(&desk);
+    let log = desk.dir.join("notes");
+    let mut listener = desk.command("dbus-monitor");
+    listener.args(["--address", &tray.address, "member=Notify"]).stdout(std::fs::File::create(&log).unwrap());
+    let mut listener = listener.spawn().expect("dbus-monitor");
+    std::thread::sleep(Duration::from_millis(500));
+    // there is no mouse on this desk, and no program that shows a message
+    tray.press(&desk, "companion");
+    let start = Instant::now();
+    let said = loop {
+        let said = std::fs::read_to_string(&log).unwrap();
+        if said.contains("no pointer") || start.elapsed() > Duration::from_secs(8) {
+            break said;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let _ = listener.kill();
+    let _ = listener.wait();
+    assert!(said.contains("no pointer"), "{said}");
+}
+
+#[test]
 fn a_pick_from_the_tray_is_copied() {
     let Some(desk) = Desk::open() else { return };
     let mut pointer = desk.pointer();

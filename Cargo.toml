@@ -16,6 +16,8 @@ huepick-core = { path = "core" }
 smithay-client-toolkit = "0.21.1"
 ksni = { version = "0.4", default-features = false, features = ["blocking", "zruntime"] }
 libc = "0.2"
+# what ksni speaks to the bus with
+zbus = { version = "6.9", default-features = false, features = ["default-rt"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 

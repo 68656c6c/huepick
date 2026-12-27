@@ -195,8 +195,6 @@ fn spawn(what: &[&str], forward: &[String]) -> std::io::Result<std::process::Chi
         .args(forward)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        // they say what went wrong themselves, and outlive the pipe to this
-        .stderr(Stdio::null())
         // Ctrl+C on the tray is not for them
         .process_group(0)
         .spawn()

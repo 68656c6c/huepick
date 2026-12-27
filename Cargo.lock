@@ -325,6 +325,7 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-wlr",
  "windows-sys 0.101.0",
+ "zbus",
 ]
 
 [[package]]
